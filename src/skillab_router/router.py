@@ -103,14 +103,78 @@ class Router:
 
     # ================================================================== public API
 
+    # ------------------------------------------------------------------ numbered suggestions
+
+    _NUMBER = re.compile(r"^\s*(?:#|option\s*)?(\d{1,3})\s*[.):]?\s*$", re.I)
+
+    def _last_options(self, sid: str) -> list[str]:
+        last = self.sessions.get(sid).last_result or {}
+        return list(last.get("next_options") or [])
+
+    def _number_prompt(self, sid: str, request: str, options: list[str], what: str) -> RouteResult:
+        """A friendly reply for a number that picks nothing. Nothing is routed and the session is left as it was."""
+        num = (request or "").strip()
+        if options:
+            listing = "\n".join(f"{i}. {o}" for i, o in enumerate(options, 1))
+            msg = (f"There is no option {num} here. Please reply with a number from 1 to {len(options)}, "
+                   f"or type your request.\n\n{what}:\n{listing}")
+            speech = f"There is no option {num}. Please pick a number from 1 to {len(options)}, or type your request."
+        else:
+            msg = "There are no numbered suggestions to pick yet. Please type your request, for example: write a cold email."
+            speech = "There are no numbered suggestions to pick yet. Please type your request."
+        return RouteResult(session_id=sid, request=request, status="meta", speech=speech, display=msg,
+                           next_options=options or ["List the skills", "What can you do?"],
+                           intent={"kind": "meta", "action": "choose", "reason": "number did not match a suggestion"},
+                           notes=[], engine=self.engine_name, provider=self.provider.describe())
+
+    def resolve_number(self, request: str, session_id: str | None) -> tuple[str | None, RouteResult | None]:
+        """Map a bare number to the matching suggestion from the previous reply.
+
+        Returns (replacement request or None, prompt result or None). A number that is out of range, or has no
+        suggestions to pick from, gets a friendly prompt instead of being routed as a new request.
+        """
+        if not self._NUMBER.match(request or ""):
+            return None, None
+        if not session_id:
+            return None, self._number_prompt(SessionStore.new_id(), request, [], "")
+        if self.pending(session_id):
+            return None, None  # a pending question handles numbers itself (see answer_number)
+        options = self._last_options(session_id)
+        n = int(self._NUMBER.match(request).group(1))
+        if options and 1 <= n <= len(options):
+            return options[n - 1], None
+        return None, self._number_prompt(session_id, request, options, "Suggestions from my last reply")
+
+    def answer_number(self, session_id: str, answer: str) -> RouteResult:
+        """Answer a pending question with a number; out-of-range numbers get a prompt and keep the question open."""
+        p = self.pending(session_id) or {}
+        choices = [c["name"] for c in p.get("choices", [])]
+        n = int(self._NUMBER.match(answer).group(1))
+        if choices and not 1 <= n <= len(choices):
+            res = self._number_prompt(session_id, answer, choices + ["Cancel"], "Choices")
+            res.status = "needs_input"
+            res.interrupt = p
+            return res
+        return self._finish(self.engine.invoke(None, thread_id=session_id, resume=answer or "cancel"))
+
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True) -> RouteResult:
         sid = session_id or SessionStore.new_id()
+        if skill is None:
+            picked, prompt = self.resolve_number(request, session_id)
+            if prompt is not None:
+                return prompt
+            if picked is not None:
+                request = picked
+            elif session_id and self._NUMBER.match(request or "") and self.pending(session_id):
+                return self.answer_number(session_id, request)
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
                  "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def resume(self, session_id: str, answer: str) -> RouteResult:
+        if self._NUMBER.match(answer or "") and self.pending(session_id):
+            return self.answer_number(session_id, answer)
         return self._finish(self.engine.invoke(None, thread_id=session_id, resume=answer or "cancel"))
 
     def pending(self, session_id: str) -> dict[str, Any] | None:

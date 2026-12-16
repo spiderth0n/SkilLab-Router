@@ -5,6 +5,8 @@
   let session = localStorage.getItem("skr.session") || null;
   let base = localStorage.getItem("skr.api") || (location.pathname.startsWith("/app/") ? "" : "http://127.0.0.1:8788");
   let token = localStorage.getItem("skr.token") || "";
+  let lastOptions = [];  // numbered suggestions (or choices) from the previous reply
+  const NUMBER = /^\s*(?:#|option\s*)?(\d{1,3})\s*[.):]?\s*$/i;
   $("voice").checked = localStorage.getItem("skr.voice") === "1";
 
   function headers() { const h = { "Content-Type": "application/json" }; if (token) h.Authorization = "Bearer " + token; return h; }
@@ -26,6 +28,7 @@
     const chips = document.createElement("div"); chips.className = "chips";
     (res.next_options || []).forEach((o) => { const b = document.createElement("button"); b.className = "chip"; b.textContent = o; b.onclick = () => send(o); chips.appendChild(b); });
     d.appendChild(chips);
+    lastOptions = res.next_options || [];
     speak(res.speech);
   }
 
@@ -35,7 +38,12 @@
     try {
       let pending = null;
       if (session) { try { pending = (await call("/v1/sessions/" + session)).pending; } catch (e) { pending = null; } }
-      const res = pending ? await call("/v1/sessions/" + session + "/resume", { answer: text }) : await call("/v1/route", { request: text, session_id: session });
+      // A bare number picks the matching suggestion from the previous reply instead of starting a new request.
+      // Out-of-range numbers are sent as-is; the server answers with a friendly prompt and routes nothing.
+      const m = NUMBER.exec(text);
+      const n = m ? parseInt(m[1], 10) : 0;
+      const picked = m && n >= 1 && n <= lastOptions.length ? lastOptions[n - 1] : text;
+      const res = pending ? await call("/v1/sessions/" + session + "/resume", { answer: picked }) : await call("/v1/route", { request: picked, session_id: session });
       render(res);
     } catch (e) {
       add("Could not reach the router at <b>" + esc(base || location.origin) + "</b>: " + esc(e.message) + '<div class="meta">Start it with <code>skillab-router serve</code>, or set the API address in ⚙.</div>');
@@ -47,7 +55,7 @@
   $("settings").onclick = () => {
     const b = prompt("Router API address (empty = this site)", base); if (b !== null) { base = b.replace(/\/$/, ""); localStorage.setItem("skr.api", base); }
     const t = prompt("Bearer token (optional)", token); if (t !== null) { token = t; localStorage.setItem("skr.token", token); }
-    if (confirm("Start a new conversation?")) { session = null; localStorage.removeItem("skr.session"); }
+    if (confirm("Start a new conversation?")) { session = null; lastOptions = []; localStorage.removeItem("skr.session"); }
     stats();
   };
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
