@@ -346,13 +346,29 @@ class MCPSkillReader:
             client.close()
 
 
+def discover_skills_path() -> str | None:
+    """Find a SkilLab-SKILLS checkout without SKILLAB_SKILLS_PATH.
+
+    Looks for skills/skills.manifest.json (the unified SkilLab repo layout) or
+    ../skills (the router as a submodule), walking up from the working directory
+    and from this package's own location.
+    """
+    starts = [Path.cwd(), Path(__file__).resolve().parent]
+    for start in starts:
+        for d in [start, *start.parents]:
+            for cand in (d / "skills", d):
+                if (cand / "skills.manifest.json").is_file():
+                    return str(cand)
+    return None
+
+
 def load_catalog(spec: str = "bundled", skills_path: str | None = None, fetch_remote: bool = False) -> Catalog:
     """Load a catalog from a spec: bundled, a path, a URL or mcp:<command>."""
     import shlex
 
     spec = (spec or "bundled").strip()
     kw: dict[str, Any] = {"fetch_remote": fetch_remote}
-    skills_path = skills_path or os.environ.get("SKILLAB_SKILLS_PATH")
+    skills_path = skills_path or os.environ.get("SKILLAB_SKILLS_PATH") or discover_skills_path()
     if skills_path:
         kw["skills_root"] = skills_path
     if spec == "bundled":
