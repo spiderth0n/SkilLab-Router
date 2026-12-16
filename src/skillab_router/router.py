@@ -157,10 +157,130 @@ class Router:
             return res
         return self._finish(self.engine.invoke(None, thread_id=session_id, resume=answer or "cancel"))
 
+    # ------------------------------------------------------------------ picked suggestions
+
+    @staticmethod
+    def _norm_option(text: str) -> str:
+        return re.sub(r"\s+", " ", (text or "").strip()).rstrip(".!?").lower()
+
+    def _suggestion_reply(self, sid: str, request: str, msg: str, options: list[str], action: str) -> RouteResult:
+        """A direct reply to a picked suggestion. Nothing is classified and the session is left as it was."""
+        return RouteResult(session_id=sid, request=request, status="meta", speech=msg.split("\n")[0], display=msg,
+                           next_options=options, intent={"kind": "meta", "action": action, "suggestion": action,
+                                                         "reason": "picked a suggestion; acted on it without classifying"},
+                           notes=[], engine=self.engine_name, provider=self.provider.describe())
+
+    def _previous_skill_run(self, sid: str, skill_id: str, request: str, instruction: str, context: str,
+                            suggestion: str) -> RouteResult:
+        """Run skill_id on request with an extra instruction, without classifying anything."""
+        sess = self.sessions.get(sid)
+        sess.prefs["pending_request"] = request
+        self.sessions.save(sess)
+        res = self.route(request, session_id=sid, context=context, skill=skill_id, clarify=False,
+                         constraints=[instruction] if instruction else None)
+        res.intent = {**(res.intent or {}), "suggestion": suggestion,
+                      "reason": f"picked suggestion '{suggestion}'; used {skill_id} from the session without classifying"}
+        res.request = self._picked_text or res.request
+        return res
+
+    _picked_text = ""
+
+    def handle_suggestion(self, text: str, session_id: str | None) -> RouteResult | None:
+        """If text is one of the suggestions from the previous reply, act on it directly (never classify it)."""
+        if not session_id or self.pending(session_id):
+            return None
+        options = self._last_options(session_id)
+        want = self._norm_option(text)
+        chosen = next((o for o in options if self._norm_option(o) == want), None)
+        if chosen is None or not want:
+            return None
+        self._picked_text = chosen
+        sess = self.sessions.get(session_id)
+        last = sess.last_result or {}
+        last_skill = (last.get("skill") or {}).get("id") or sess.last_skill
+        prev_request = sess.prefs.get("last_request") or last.get("request", "")
+        prev_response = (last.get("output") or {}).get("response", "")
+        low = want
+
+        def skill_by_name(name: str):
+            n = name.strip().lower()
+            return next((sk for sk in self.catalog.skills if sk.name.lower() == n or sk.id == n.replace(" ", "-")), None)
+
+        # Follow-ups on the previous result: refine it, or apply the same approach to the next item.
+        if low.startswith("refine the result") or low.startswith("refine it"):
+            if not last_skill:
+                return self._suggestion_reply(session_id, text, "There is no earlier result to refine yet. Please type your request.",
+                                              options, "refine")
+            ctx = f"Your previous answer:\n{prev_response}" if prev_response else ""
+            return self._previous_skill_run(session_id, last_skill, prev_request or last.get("request", ""),
+                                            "Refine the previous result: " + chosen, ctx, "refine")
+        if low.startswith("apply the same approach") or low.startswith("apply it to the next item"):
+            if not last_skill:
+                return self._suggestion_reply(session_id, text, "There is no earlier result to reuse yet. Please type your request.",
+                                              options, "same-approach")
+            sess.prefs["await_next_item"] = last_skill
+            self.sessions.save(sess)
+            return self._suggestion_reply(session_id, text, f"Sure. What is the next item? I will apply the same approach with "
+                                          f"{self.catalog.by_id[last_skill].name}.", ["Cancel"], "same-approach")
+        m = re.match(r"^use (.+?) instead$", chosen.strip().rstrip("."), re.I) or \
+            re.match(r"^try the (.+?) skill$", chosen.strip().rstrip("."), re.I)
+        if m and (sk := skill_by_name(m.group(1))):
+            return self._previous_skill_run(session_id, sk.id, prev_request or last.get("request", ""), "", "", "instead")
+        m = re.match(r"^ask (.+?) to propose a fix", chosen.strip(), re.I)
+        if m and last_skill and (sk := skill_by_name(m.group(1))) and sk.tier == "sentinel":
+            target = self.catalog.get(last_skill)
+            cls = "unclassified"
+            for d in (last.get("sentinel") or {}).get("detections") or []:
+                if d.get("healer_id") == sk.id:
+                    cls = d.get("cls", cls)
+            req = (f"Diagnose the {cls.replace('_', ' ')} failure in the {target.id} skill and propose a patch. "
+                   f"Evidence: the previous result was flagged as degraded.")
+            res = self.route(req, session_id=session_id, skill=sk.id, clarify=False)
+            res.intent = {**(res.intent or {}), "suggestion": "heal"}
+            res.request = chosen
+            return res
+        if low.startswith("export this skill"):
+            sid_skill = last_skill or "<skill-id>"
+            msg = (f"To export {sid_skill}, use SkilLab-hub, for example `skillab-hub export {sid_skill} --format cursor` "
+                   f"(or claude, codex and other formats). To test it, use `skillab-test run {sid_skill}`.")
+            return self._suggestion_reply(session_id, text, msg, options, "export")
+        m = re.match(r"^list (coding|architecture|handy)?\s*skills$|^list the healers$|^list another tier$", low)
+        if m or low in ("list the skills",):
+            tier = m.group(1) if m and m.group(1) else ("sentinel" if "healer" in low else None)
+            if low == "list another tier":
+                return self._suggestion_reply(session_id, text, "Which tier? Coding, architecture, handy or healers.",
+                                              ["List coding skills", "List architecture skills", "List the healers"], "list")
+            rows = self.catalog.list(tier)
+            label = tier or "all"
+            msg = f"**{len(rows)} {label} skills**\n\n" + ", ".join(sorted(sk.name for sk in rows)[:60]) + (" …" if len(rows) > 60 else "")
+            return self._suggestion_reply(session_id, text, msg,
+                                          ["List coding skills", "List architecture skills", "List the healers"], "list")
+        if low in ("start something new", "what can you do?"):
+            return self._suggestion_reply(session_id, text, "Sure, what would you like to do? Just type your request.",
+                                          list(EXAMPLES), "help")
+        if low in ("cancel",):
+            return self._suggestion_reply(session_id, text, "Okay, cancelled.", list(EXAMPLES), "cancel")
+        if low.startswith(("search ", "run one of them", "ask a follow-up")) or low.startswith(("review the diff", "add the proposed",
+                "rerun", "review the drafted", "run the matching")):
+            hint = {"search": "Type what you are looking for, for example: search coding skills for testing.",
+                    }.get(low.split()[0], "Please type what you want next.")
+            return self._suggestion_reply(session_id, text, hint, options, "prompt")
+        # A suggestion that is itself an example request (for example after "help"): run it as that request.
+        if chosen in EXAMPLES:
+            return None
+        # Any other offered suggestion: never classify its wording; ask what the user wants.
+        return self._suggestion_reply(session_id, text, f"Picked: {chosen}\n\nPlease type what you want next.", options, "prompt")
+
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
+            if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
+                awaited = self.sessions.get(session_id).prefs.pop("await_next_item")
+                self.sessions.save(self.sessions.get(session_id))
+                if self._norm_option(request) != "cancel":
+                    self._picked_text = (request or "").strip()
+                    return self._previous_skill_run(session_id, awaited, (request or "").strip(), "", "", "same-approach")
             picked, prompt = self.resolve_number(request, session_id)
             if prompt is not None:
                 return prompt
@@ -168,6 +288,14 @@ class Router:
                 request = picked
             elif session_id and self._NUMBER.match(request or "") and self.pending(session_id):
                 return self.answer_number(session_id, request)
+        if skill is None and session_id:
+            if self.pending(session_id):
+                names = [c["name"] for c in (self.pending(session_id) or {}).get("choices", [])] + ["Cancel"]
+                if any(self._norm_option(n) == self._norm_option(request) for n in names):
+                    return self.resume(session_id, request)
+            acted = self.handle_suggestion(request, session_id)
+            if acted is not None:
+                return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
                  "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify}
         return self._finish(self.engine.invoke(state, thread_id=sid))
@@ -259,7 +387,8 @@ class Router:
         transient = {"status": None, "output": None, "meta_result": None, "followup": False, "heals": [], "detections": [],
                      "detections_all": [], "attempt": None, "attempts": 0, "skill_id": None, "result": None, "call": None}
         return {**transient, "history": sess.history_text(), "last_skill": sess.last_skill,
-                "last_response": (last.get("output") or {}).get("response", ""), "last_result": last or None}
+                "last_response": (last.get("output") or {}).get("response", ""), "last_result": last or None,
+                "last_request": sess.prefs.get("last_request", "")}
 
     def node_classify(self, s: dict[str, Any]) -> dict[str, Any]:
         hint = s.get("skill_hint")
@@ -478,5 +607,13 @@ class Router:
         res.trace = trace
         sess = self.sessions.get(sid)
         sess.add_turn(res.to_dict())
+        if res.skill and res.status in ("ok", "healed", "degraded") and not (res.intent or {}).get("suggestion"):
+            sess.prefs["last_request"] = res.request
+        if res.skill and res.status in ("ok", "healed", "degraded") and (res.intent or {}).get("suggestion") == "instead":
+            sess.prefs["last_request"] = sess.prefs.get("pending_request", sess.prefs.get("last_request", ""))
         self.sessions.save(sess)
         return res
+
+
+def sess_awaiting(router: Router, sid: str) -> bool:
+    return bool(router.sessions.get(sid).prefs.get("await_next_item")) and not router.pending(sid)
