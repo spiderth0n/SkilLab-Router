@@ -50,6 +50,31 @@ jobs:
       - name: Ecosystem tests
         run: python -m pytest -q tests/test_ecosystem.py -rs
 
+  ollama-smoke:
+    name: Ollama smoke (real tiny model)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OLLAMA_VERSION: "0.40.22"
+      SMOKE_MODEL: "qwen2.5:0.5b"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache Ollama binary and model
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama-ci
+          key: ollama-${{ env.OLLAMA_VERSION }}-${{ env.SMOKE_MODEL }}
+      - name: Install Ollama and pull the model
+        run: bash tools/ci/setup_ollama.sh "$SMOKE_MODEL"
+      - run: python -m pip install -e ".[dev]"
+      - name: Ollama integration tests (a skip counts as a failure)
+        env:
+          SKILLAB_REQUIRE_OLLAMA: "1"
+        run: python -m pytest -v -rs -m "integration and ollama" tests/integration
+
   docker:
     name: Docker image smoke test
     runs-on: ubuntu-latest

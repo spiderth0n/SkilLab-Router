@@ -1,6 +1,6 @@
 name: Live providers (opt-in)
 
-# Manual only. Calls real model APIs with repository secrets, if they are set. Not part of the required CI checks.
+# Manual only (nightly.yml is the scheduled run). Calls real model APIs with repository secrets, if they are set. Not part of the required CI checks.
 on:
   workflow_dispatch:
     inputs:

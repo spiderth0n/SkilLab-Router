@@ -40,6 +40,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Docker](#docker)
 - [Package it with Replin](#package-it-with-replin)
 - [Testing](#testing)
+- [Nightly real-provider tests](#nightly-real-provider-tests)
 - [Limits](#limits)
 - [Design references and credits](#design-references-and-credits)
 - [Licence](#licence)
@@ -362,13 +363,39 @@ pip install -e ".[ecosystem]"   # SkilLab-hub and SkilLab-test from GitHub, for 
 
 CI runs ruff and pytest on Ubuntu, macOS and Windows with Python 3.11, 3.12 and 3.13, with LangGraph installed so both engines
 are covered. A separate job installs SkilLab-hub and SkilLab-test from GitHub, and another builds the Docker image and
-smoke-tests it.
+smoke-tests it. An `ollama-smoke` job installs Ollama on the runner, pulls `qwen2.5:0.5b` (cached) and runs the Ollama
+integration tests against it, so a pull request that breaks the Ollama adapter fails CI.
+
+## Nightly real-provider tests
+
+[`.github/workflows/nightly.yml`](.github/workflows/nightly.yml) runs every night at 20:30 UTC (02:00 IST), and on demand
+from the Actions tab (`workflow_dispatch`).
+
+| Job | Runs | Model | Secrets |
+|---|---|---|---|
+| `ollama` | always | `qwen2.5:0.5b` on Ollama v0.40.22, installed CPU-only on `ubuntu-latest`, binary and model cached | none |
+| `hosted` | only for providers whose secrets are set | OpenAI, Anthropic (Claude Haiku), Cloudflare, xAI, Gemini, Emergent | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, `XAI_API_KEY`, `GEMINI_API_KEY`, `EMERGENT_LLM_KEY` |
+| `report` | when a scheduled run fails | | the built-in `GITHUB_TOKEN` |
+
+- **Ollama fails loudly.** The job sets `SKILLAB_REQUIRE_OLLAMA=1`, which turns "no Ollama server" from a skip into a failure,
+  and then checks the JUnit report: if any Ollama test was skipped or fewer than four ran, the job fails. The tests cover
+  the model list, `complete`, JSON mode, token usage, streaming and a full router run that must get a real answer.
+- **Failures open an issue.** When a scheduled run fails, the `report` job opens an issue labelled `nightly-failure`, or adds a
+  comment to the open one, with a link to the run. Close the issue once the nightly is green again.
+- **Why it is not a "required check".** Branch protection can only require status checks that run on a pull request's commit.
+  A scheduled workflow runs on `main` on a timer, so GitHub can't make it a required check. It stays effectively required by
+  failing loudly (a red run and a notification to watchers) and by the tracking issue. The fast `ollama-smoke` job in
+  `ci.yml` does run on every pull request, so it can be made required.
+- **Run it locally:** `tools/ci/setup_ollama.sh qwen2.5:0.5b` (Linux x86-64), then
+  `SKILLAB_REQUIRE_OLLAMA=1 OLLAMA_MODEL=qwen2.5:0.5b python -m pytest -m "integration and ollama" tests/integration`.
+- The older manual workflow "Live providers (opt-in)" is still there for running a chosen set of providers by hand.
 
 ## Limits
 
-- **Real models are untested in CI.** Every default test uses the offline fake model, so the tests check routing, the graph,
+- **Real models are lightly tested in CI.** Every default test uses the offline fake model, so the tests check routing, the graph,
   healing and the interfaces, not answer quality. The OpenAI, Anthropic, Ollama, Cloudflare, xAI, Gemini and Emergent adapters are tested against
-  mocked HTTP shapes only. Live tests exist, but run only on demand.
+  mocked HTTP shapes only in the default suite. Ollama runs against a real tiny model on every PR and every night; the hosted
+  providers run nightly only once their secrets are added, and none are set today.
 - **The keyword classifier is lexical.** It has no embeddings, so synonyms it has never seen (for example "workout" when the
   skills say "fitness") can miss. When nothing scores well, the router gives a direct answer and suggests skills. Use
   `--classifier llm` with a real model for better recall.
