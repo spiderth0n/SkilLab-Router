@@ -1,4 +1,4 @@
-"""OpenAI and any OpenAI-compatible /v1/chat/completions API (base_url), plus the xAI and Friday presets."""
+"""OpenAI and any OpenAI-compatible /v1/chat/completions API (base_url), plus the Friday preset (xAI lives in xai.py)."""
 
 from __future__ import annotations
 
@@ -55,19 +55,6 @@ class OpenAIProvider(ModelProvider):
         lines = self.stream_lines(f"{self.base_url}/chat/completions", self.headers(),
                                   chat_body(self.model, messages, max_tokens, False, self._temperature(), stream=True))
         yield from stream_chunks(self.sse_data(lines))
-
-
-@register_provider
-class XAIProvider(OpenAIProvider):
-    name = "xai"
-    aliases = ("grok",)
-    description = "xAI's OpenAI-compatible API."
-    default_model = "grok-3-mini"
-    settings = (
-        Setting("api_key", ("XAI_API_KEY",), secret=True, required=True),
-        Setting("base_url", ("XAI_BASE_URL",), default="https://api.x.ai/v1"),
-        Setting("temperature", (), default="0.2"),
-    )
 
 
 @register_provider

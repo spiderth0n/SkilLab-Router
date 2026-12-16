@@ -38,7 +38,7 @@ def next_opts(opts: list[str]) -> None:
 
 @app.callback()
 def main_options(
-    provider: str = typer.Option(None, "--provider", "-p", help="fake (default), openai:<m>, anthropic:<m>, ollama:<m>, xai:<m>, friday:<m>"),
+    provider: str = typer.Option(None, "--provider", "-p", help="fake (default), openai:<m>, anthropic:<m>, ollama:<m>, xai:<m>, gemini:<m>, emergent:<m>, cloudflare:<m>, friday:<m>"),
     catalog: str = typer.Option(None, "--catalog", help="bundled, a skills.manifest.json path, a SkilLab-SKILLS checkout, a URL or mcp:<cmd>"),
     skills_path: str = typer.Option(None, "--skills-path", help="Local SkilLab-SKILLS checkout for full SKILL.md text"),
     engine: str = typer.Option(None, "--engine", help="builtin, langgraph or auto"),

@@ -1,0 +1,13 @@
+# See openai.toml for where this file goes. Or: skillab-router providers set emergent api_key
+# The Universal LLM Key comes from Emergent: Account Settings > Universal API Key. Keys start with sk-emergent-.
+# Emergent's docs say the exact proxy base URL is shown on that page (copy it into base_url), and that using the key
+# outside Emergent apps needs a paid (Standard or Pro) plan. The default below is the one emergentintegrations uses.
+# Models are routed by name: Claude, GPT and Gemini families (e.g. claude-sonnet-4-5, gpt-4o-mini, gemini-2.5-flash).
+
+[default]
+provider = "emergent:gpt-4o-mini"
+
+[providers.emergent]
+api_key = "sk-emergent-your-key-here"
+base_url = "https://integrations.emergentagent.com/llm"
+model = "gpt-4o-mini"

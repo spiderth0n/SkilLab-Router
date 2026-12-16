@@ -46,4 +46,4 @@ def test_local_secrets_are_gitignored_and_examples_use_placeholders():
     for p in list((ROOT / "examples" / "providers").glob("*.toml")) + [ROOT / ".env.example"]:
         text = p.read_text(encoding="utf-8")
         assert "your-" in text or "needs no key" in text, p
-    assert {p.stem for p in (ROOT / "examples" / "providers").glob("*.toml")} == {"openai", "anthropic", "ollama", "cloudflare"}
+    assert {p.stem for p in (ROOT / "examples" / "providers").glob("*.toml")} == {"openai", "anthropic", "ollama", "cloudflare", "xai", "gemini", "emergent"}

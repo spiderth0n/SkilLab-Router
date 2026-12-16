@@ -34,6 +34,12 @@ CASES = [
         not _ollama_up(), reason="no Ollama server on OLLAMA_HOST")], id="ollama"),
     pytest.param("cloudflare:" + os.environ.get("CLOUDFLARE_MODEL", "@cf/meta/llama-3.1-8b-instruct"), marks=[pytest.mark.cloudflare, pytest.mark.skipif(
         not (os.environ.get("CLOUDFLARE_ACCOUNT_ID") and os.environ.get("CLOUDFLARE_API_TOKEN")), reason="Cloudflare credentials not set")], id="cloudflare"),
+    pytest.param("xai" + (":" + os.environ["XAI_MODEL"] if os.environ.get("XAI_MODEL") else ""), marks=[pytest.mark.xai, pytest.mark.skipif(
+        not os.environ.get("XAI_API_KEY"), reason="XAI_API_KEY not set")], id="xai"),
+    pytest.param("gemini" + (":" + os.environ["GEMINI_MODEL"] if os.environ.get("GEMINI_MODEL") else ""), marks=[pytest.mark.gemini, pytest.mark.skipif(
+        not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")), reason="GEMINI_API_KEY / GOOGLE_API_KEY not set")], id="gemini"),
+    pytest.param("emergent" + (":" + os.environ["EMERGENT_MODEL"] if os.environ.get("EMERGENT_MODEL") else ""), marks=[pytest.mark.emergent, pytest.mark.skipif(
+        not os.environ.get("EMERGENT_LLM_KEY"), reason="EMERGENT_LLM_KEY not set")], id="emergent"),
 ]
 
 

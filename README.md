@@ -128,7 +128,7 @@ and follow-ups such as "make it shorter" or "more formal", which reuse the last 
 | `lg_backend.py` | The same nodes on LangGraph (`engine="langgraph"`, optional extra) |
 | `session.py` | Conversation continuity: turns, last skill, last answer; memory or JSON files |
 | `speech.py` | Markdown to speech-ready text |
-| `providers/` | `ModelProvider` interface, one adapter file per provider (fake, openai, anthropic, ollama, cloudflare), auto-registry, local credential store |
+| `providers/` | `ModelProvider` interface, one adapter file per provider (fake, openai, xai, gemini, emergent, anthropic, ollama, cloudflare), auto-registry, local credential store |
 | `friday.py` | Friday adapter, config snippets for Friday's MCP loader, and a client for Friday's TTS |
 | `api.py`, `mcp_server.py`, `cli.py` | The HTTP API, MCP server and CLI over the same Router |
 | `harness.py` | Replays scripted conversations (YAML or JSON) and checks every turn |
@@ -208,10 +208,18 @@ Full guide: [docs/providers.md](docs/providers.md).
 |---|---|---|
 | `fake` (default) | `fake.py` | none. `fake:drift`, `fake:format_loss`, `fake:hallucination`, `fake:overflow`, `fake:error` and `fake:empty` inject one failure to exercise the Sentinel (add `!` to repeat it) |
 | `openai:<model>`, `openai:<model>@<base_url>` | `openai.py` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (any OpenAI-compatible server; no key needed locally) |
-| `xai:<model>`, `friday:<model>` | `openai.py` presets | `XAI_API_KEY`; `FRIDAY_URL`, `FRIDAY_API_KEY` |
+| `xai:<model>` (alias `grok`) | `xai.py` | `XAI_API_KEY`, `XAI_BASE_URL` (OpenAI-compatible `https://api.x.ai/v1`) |
+| `gemini:<model>` (alias `google`) | `gemini.py` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `GEMINI_MODE=native` (`models/{model}:generateContent`, `x-goog-api-key` header, system prompt as `systemInstruction`, roles user/model) or `openai` (`/v1beta/openai/`) |
+| `emergent:<model>` | `emergent.py` | `EMERGENT_LLM_KEY` (`sk-emergent-…`, checked), `EMERGENT_BASE_URL` (default `https://integrations.emergentagent.com/llm`). An Emergent Universal LLM Key, sent through Emergent's OpenAI-compatible LiteLLM proxy, which routes Claude, GPT and Gemini models by name |
+| `friday:<model>` | `openai.py` preset | `FRIDAY_URL`, `FRIDAY_API_KEY` |
 | `anthropic:<model>` | `anthropic.py` | `ANTHROPIC_API_KEY` |
 | `ollama:<model>` | `ollama.py` | `OLLAMA_HOST` (no key) |
 | `cloudflare:<model>` | `cloudflare.py` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, plus `CLOUDFLARE_AI_MODE=native` (`/accounts/{id}/ai/run/{model}`) or `openai` (`/ai/v1/chat/completions`) |
+
+Default models are placeholders you can change (`<provider>:<model>`, or `model` in the config table). The Grok and Gemini
+defaults are models listed in each vendor's docs on 2026-12-16. **Emergent:** its docs say the exact proxy base URL appears
+in *Account Settings → Universal API Key* (set `EMERGENT_BASE_URL` to it). They also say using the key outside Emergent
+(this external proxy) needs a paid Standard or Pro plan. The default URL comes from Emergent's `emergentintegrations` package.
 
 **Selecting one:** `--provider` or `RouterConfig(provider=...)`, then `SKILLAB_ROUTER_PROVIDER` (environment or `.env`), then
 `[default] provider` in your user config, then `fake`.
@@ -228,7 +236,7 @@ skillab-router providers test anthropic              # one tiny live call
 skillab-router providers remove anthropic
 ~~~
 
-Placeholder examples: [`examples/providers/`](examples/providers) (openai, anthropic, ollama and cloudflare `.toml`) and
+Placeholder examples: [`examples/providers/`](examples/providers) (openai, anthropic, ollama, cloudflare, xai, gemini and emergent `.toml`) and
 [`.env.example`](.env.example).
 
 **Add a provider in one file.** Copy `providers/_template.py` to `providers/<name>.py`, then set `name`, `settings` and
@@ -241,7 +249,7 @@ the keyword shortlist, and keeps the keyword choice on any error.
 
 **Honesty note:** real-provider calls are **untested in CI**. Default CI runs everything on the fake provider and checks each
 adapter's request and response shape, streaming, error handling and key masking against `httpx.MockTransport`. Live tests
-(`pytest -m integration`, with `openai`/`anthropic`/`ollama`/`cloudflare` markers) skip themselves without credentials. They run
+(`pytest -m integration`, with `openai`/`anthropic`/`ollama`/`cloudflare`/`xai`/`gemini`/`emergent` markers) skip themselves without credentials. They run
 only from the manual **Live providers (opt-in)** workflow, which isn't a required check.
 
 ## Catalog sources
@@ -359,7 +367,7 @@ smoke-tests it.
 ## Limits
 
 - **Real models are untested in CI.** Every default test uses the offline fake model, so the tests check routing, the graph,
-  healing and the interfaces, not answer quality. The OpenAI, Anthropic, Ollama and Cloudflare adapters are tested against
+  healing and the interfaces, not answer quality. The OpenAI, Anthropic, Ollama, Cloudflare, xAI, Gemini and Emergent adapters are tested against
   mocked HTTP shapes only. Live tests exist, but run only on demand.
 - **The keyword classifier is lexical.** It has no embeddings, so synonyms it has never seen (for example "workout" when the
   skills say "fitness") can miss. When nothing scores well, the router gives a direct answer and suggests skills. Use

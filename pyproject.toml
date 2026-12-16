@@ -67,4 +67,7 @@ markers = [
   "anthropic: needs ANTHROPIC_API_KEY",
   "ollama: needs a running Ollama server",
   "cloudflare: needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN",
+  "xai: needs XAI_API_KEY",
+  "gemini: needs GEMINI_API_KEY (or GOOGLE_API_KEY)",
+  "emergent: needs EMERGENT_LLM_KEY (paid Emergent plan)",
 ]

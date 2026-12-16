@@ -1,6 +1,6 @@
 """Model providers: one adapter file per provider, auto-registered.
 
-Built in: fake (offline, default), openai (+ any OpenAI-compatible base_url), xai, friday, anthropic, ollama, cloudflare.
+Built in: fake (offline, default), openai (+ any OpenAI-compatible base_url), xai (Grok), gemini, emergent, friday, anthropic, ollama, cloudflare.
 Every module in this package whose name doesn't start with "_" is imported, and its @register_provider classes become
 available as "<name>:<model>". Third-party packages can add providers through the "skillab_router.providers" entry-point
 group. Settings and keys are resolved by credentials.CredentialStore (env, .env, keyring, user config file).

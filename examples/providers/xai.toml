@@ -1,0 +1,10 @@
+# See openai.toml for where this file goes. Or: skillab-router providers set xai api_key
+# Pick any current model from docs.x.ai/docs/models; the one below is only an example.
+
+[default]
+provider = "xai"
+
+[providers.xai]
+api_key = "your-xai-api-key-here"
+base_url = "https://api.x.ai/v1"
+model = "grok-4.7"

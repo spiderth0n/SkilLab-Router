@@ -18,6 +18,7 @@ from pathlib import Path
 RULES = [
     ("openai key", re.compile(r"\bsk-(?:proj-|live-)?[A-Za-z0-9_\-]{32,}")),
     ("anthropic key", re.compile(r"\bsk-ant-[A-Za-z0-9_\-]{24,}")),
+    ("emergent key", re.compile(r"\bsk-emergent-[A-Za-z0-9_\-]{16,}")),
     ("xai key", re.compile(r"\bxai-[A-Za-z0-9]{32,}")),
     ("github token", re.compile(r"\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{30,}")),
     ("aws access key", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),

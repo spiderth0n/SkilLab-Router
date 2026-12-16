@@ -21,7 +21,9 @@ class ModelProvider(ABC):
 |---|---|---|---|
 | `fake.py` | `fake`, `fake:drift`, `fake:format_loss!` | none | yes |
 | `openai.py` | `openai:<model>`, `openai:<model>@<base_url>` | api_key (OPENAI_API_KEY), base_url (OPENAI_BASE_URL) | SSE |
-| `openai.py` | `xai:<model>` | api_key (XAI_API_KEY) | SSE |
+| `xai.py` | `xai:<model>` / `grok:<model>` | api_key (XAI_API_KEY), base_url (XAI_BASE_URL, default https://api.x.ai/v1) | SSE |
+| `gemini.py` | `gemini:<model>` | api_key (GEMINI_API_KEY or GOOGLE_API_KEY), mode (GEMINI_MODE: native or openai), base_url (GEMINI_BASE_URL) | SSE (`streamGenerateContent?alt=sse`) |
+| `emergent.py` | `emergent:<model>` | api_key (EMERGENT_LLM_KEY, must start `sk-emergent-`), base_url (EMERGENT_BASE_URL) | SSE |
 | `openai.py` | `friday:<model>` | api_key (FRIDAY_API_KEY), base_url (FRIDAY_URL) | SSE |
 | `anthropic.py` | `anthropic:<model>` | api_key (ANTHROPIC_API_KEY) | SSE |
 | `ollama.py` | `ollama:<model>` | host (OLLAMA_HOST) | NDJSON |
@@ -29,6 +31,20 @@ class ModelProvider(ABC):
 
 Cloudflare Workers AI uses `POST {base}/accounts/{account_id}/ai/run/{model}` by default (reply `result.response`). With
 `mode = "openai"` it uses the OpenAI-compatible `/accounts/{account_id}/ai/v1/chat/completions` instead.
+
+**Grok (xAI)** reuses the OpenAI request and response shapes (`openai_shape.py`) against `https://api.x.ai/v1/chat/completions`.
+Its default model, `grok-4.7`, was the model docs.x.ai listed on 2026-12-16. Change it with `xai:<model>`.
+
+**Gemini** native mode calls `POST {base}/models/{model}:generateContent` and sends the key in the `x-goog-api-key` header, never
+in the URL. System messages become `systemInstruction`, assistant turns get the role `model` and user turns the role `user`. JSON mode sets
+`responseMimeType`, and safety blocks become a clear error. `mode = "openai"` uses Google's OpenAI-compatible endpoint, `{base}/openai/chat/completions`. The default
+model, `gemini-3.5-flash-lite`, is a small model listed on ai.google.dev on 2026-12-16.
+
+**Emergent Universal LLM Key** sends requests to Emergent's OpenAI-compatible (LiteLLM) proxy at `{EMERGENT_BASE_URL}/chat/completions`. The
+proxy routes them by model name across the Claude, GPT and Gemini families. A key that doesn't start with `sk-emergent-` is rejected, and the error
+shows it masked. Two points from Emergent's docs: the exact base URL is shown in *Account Settings → Universal API Key*, and using
+the key outside Emergent apps needs a paid (Standard or Pro) plan. The default `https://integrations.emergentagent.com/llm` is the one
+Emergent's `emergentintegrations` package uses. This path is untested against the live proxy.
 
 ## Choosing a provider
 
