@@ -1,0 +1,9 @@
+name: help, listing and a question no skill covers
+provider: fake
+steps:
+  - say: what can you do
+    expect: {intent: help, has_options: true}
+  - say: list architecture skills
+    expect: {intent: list}
+  - say: what is the capital of France
+    expect: {status: no_skill, has_options: true}

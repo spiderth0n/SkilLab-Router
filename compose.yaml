@@ -1,0 +1,31 @@
+# docker compose up -d                     router only (offline fake model unless you set a provider)
+# docker compose --profile ollama up -d    router + a local Ollama server
+# Put provider settings in a local .env next to this file (see .env.example; .env is gitignored).
+services:
+  router:
+    build: .
+    image: skillab-router:local
+    ports:
+      - "127.0.0.1:${SKILLAB_ROUTER_PORT:-8788}:8788"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SKILLAB_ROUTER_TOKEN: ${SKILLAB_ROUTER_TOKEN:-}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
+      # SKILLAB_SKILLS_PATH: /skills          # full SKILL.md text: uncomment with the volume below
+    volumes:
+      - router-data:/data
+      # - ../SkilLab-SKILLS:/skills:ro
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  router-data:
+  ollama-models:

@@ -1,0 +1,7 @@
+name: two skills tie, the router asks, the user picks
+provider: fake
+steps:
+  - say: fix this python bug in my function
+    expect: {status: needs_input}
+  - answer: the second one
+    expect: {status: ok, tier: coding}

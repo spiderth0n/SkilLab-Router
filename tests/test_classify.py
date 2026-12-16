@@ -1,0 +1,87 @@
+import pytest
+
+from skillab_router.classify import KeywordClassifier, LLMClassifier, detect_meta, tier_cues
+from skillab_router.providers import FakeProvider, ProviderError
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Write a cold email to a new sales lead", "cold-email"),
+    ("Draft a privacy policy for my mobile app", "privacy-policy-drafter"),
+    ("create an incident postmortem", "postmortem"),
+    ("write a SQL query to find duplicate customers", "sql-database-assistant"),
+    ("help me plan a budget for next month", "budget-planner"),
+    ("explain kubernetes deployment yaml", "kubernetes-specialist"),
+    ("my coding skill keeps drifting", "drift-healer-coding"),
+])
+def test_keyword_routes(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text)
+    assert it.kind == "skill" and it.skill_id == skill
+
+
+@pytest.mark.parametrize("text,tier", [
+    ("design a scalable microservice architecture on AWS", "architecture"),
+    ("review my REST API pull request", "coding"),
+    ("create a marketing campaign for a product launch", "handy"),
+])
+def test_tiers(catalog, text, tier):
+    assert KeywordClassifier(catalog).classify(text).tier == tier
+
+
+@pytest.mark.parametrize("text,action", [
+    ("what can you do", "help"), ("help", "help"), ("list coding skills", "list"), ("show me the healers", "list"),
+    ("say that again", "repeat"), ("cancel", "cancel"), ("never mind", "cancel"), ("hi there", "greeting"),
+    ("make it shorter", "followup"), ("now make it more formal", "followup"),
+])
+def test_meta(text, action):
+    assert detect_meta(text) == action
+
+
+def test_none_for_off_catalog(catalog):
+    k = KeywordClassifier(catalog)
+    for text in ("what is the capital of France", "tell me a joke about penguins", "translate this to spanish"):
+        assert k.classify(text).kind == "none"
+
+
+def test_sentinel_needs_a_cue(catalog):
+    k = KeywordClassifier(catalog)
+    assert all(h.skill.tier != "sentinel" for h in k.classify("format the output as a table").candidates)
+    assert tier_cues("the skill output has format loss in test results")["sentinel"] >= 2
+
+
+def test_ambiguity_flag(catalog):
+    it = KeywordClassifier(catalog, ambiguity_margin=0.5).classify("write unit tests for my react component")
+    assert it.ambiguous and len(it.candidates) >= 2
+    assert not KeywordClassifier(catalog, ambiguity_margin=0.0).classify("write unit tests for my react component").ambiguous
+
+
+def test_empty_request_is_help(catalog):
+    assert KeywordClassifier(catalog).classify("  ").action == "help"
+
+
+def test_intent_to_dict(catalog):
+    d = KeywordClassifier(catalog).classify("cold email to a lead").to_dict()
+    assert d["skill_id"] == "cold-email" and d["candidates"][0]["score"] > 0
+
+
+def test_llm_classifier_reranks_with_fake(catalog):
+    k = KeywordClassifier(catalog)
+
+    class Picky(FakeProvider):
+        def complete(self, messages, max_tokens=1200, json_mode=False):
+            c = super().complete(messages, max_tokens, json_mode)
+            ids = [ln.split("id: ")[1].split(" |")[0] for ln in messages[1]["content"].splitlines() if ln.startswith("- id:")]
+            c.text = f'{{"skill_id": "{ids[1]}", "confidence": 0.95}}'
+            return c
+
+    base = k.classify("write unit tests for my react component")
+    it = LLMClassifier(k, Picky()).classify("write unit tests for my react component")
+    assert it.classifier == "llm" and it.skill_id == base.candidates[1].skill.id
+
+
+def test_llm_classifier_falls_back(catalog):
+    class Broken(FakeProvider):
+        def complete(self, *a, **k):
+            raise ProviderError("down")
+
+    it = LLMClassifier(KeywordClassifier(catalog), Broken()).classify("write unit tests for my react component")
+    assert it.classifier == "keyword" and "failed" in it.reason

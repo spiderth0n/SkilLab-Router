@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkilLab-Router</title><meta name="description" content="SPEEK's nervous system: route requests to SkilLab skills, run them, heal failures.">
+<link rel="icon" href="app/icon.svg">
+<style>body{margin:0;font:17px/1.6 system-ui,sans-serif;background:#0f172a;color:#e2e8f0}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#38bdf8}code,pre{background:#020617;border-radius:6px;padding:2px 6px}pre{padding:12px;overflow:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.card{background:#1e293b;border-radius:12px;padding:14px}h1{margin-bottom:4px}</style></head>
+<body><main>
+<h1>SkilLab-Router</h1>
+<p>SPEEK's nervous system. It classifies a request, picks one of 534 <a href="https://github.com/spiderth0n/SkilLab-SKILLS">SkilLab skills</a>,
+passes context in, runs it on the model you choose, checks the result with the 13 Sentinel healers and answers with a speech-ready line
+and next options, for the <a href="https://github.com/spiderth0n/Friday">Friday</a> voice assistant or any agent.</p>
+<pre>pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"
+skillab-router route "Write a cold email to a new sales lead"
+skillab-router serve      # API, MCP over HTTP and the app on http://127.0.0.1:8788</pre>
+<div class="grid">
+<div class="card"><b><a href="https://github.com/spiderth0n/SkilLab-Router#readme">README</a></b><br>Quick start, interfaces and limits</div>
+<div class="card"><b><a href="https://github.com/spiderth0n/SkilLab-Router/blob/main/docs/architecture.md">Architecture</a></b><br>The routing graph, engines and Sentinel</div>
+<div class="card"><b><a href="https://github.com/spiderth0n/SkilLab-Router/blob/main/docs/providers.md">Providers</a></b><br>OpenAI, Anthropic, Ollama, Cloudflare; add one in one file</div>
+<div class="card"><b><a href="https://github.com/spiderth0n/SkilLab-Router/blob/main/docs/friday.md">Friday</a></b><br>Wire it into Friday's MCP loader</div>
+<div class="card"><b><a href="openapi.json">OpenAPI</a></b><br>The HTTP API schema</div>
+<div class="card"><b><a href="app/">App (PWA)</a></b><br>Point it at your router in ⚙</div>
+</div>
+<p>MIT licence, plus an <a href="https://github.com/spiderth0n/SkilLab-Router/blob/main/EULA.md">EULA</a> for packaged builds. Part of the
+<a href="https://github.com/users/spiderth0n/projects/2">SkilLab project</a>.</p>
+</main></body></html>

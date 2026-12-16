@@ -1,0 +1,396 @@
+# SkilLab-Router
+
+**SPEEK's nervous system.** It takes a request (typed, or spoken to the [Friday](https://github.com/spiderth0n/Friday) voice
+assistant), works out what the user wants, picks the right skill from the 534 in
+[SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
+Sentinel healers, and answers with a speech-ready line plus suggested next options.
+
+[![CI](https://github.com/spiderth0n/SkilLab-Router/actions/workflows/ci.yml/badge.svg)](https://github.com/spiderth0n/SkilLab-Router/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-blue)](pyproject.toml)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0f172a)](https://spiderth0n.github.io/SkilLab-Router/)
+
+~~~text
+Friday (voice) ──► SkilLab-Router ──► classify ──► select skill ──► pass context ──► execute ──► Sentinel check
+     ▲                                                                                              │
+     └──────────── speech line + details + next options ◄──── heal and retry if needed ◄──────────┘
+~~~
+
+It works for any agent on any platform. It ships as a **Python library**, a **CLI**, an **HTTP API** (FastAPI with OpenAPI), an
+**MCP server** (stdio and HTTP) and a small **PWA**, and runs on Linux, macOS and Windows. Every test runs offline with no API
+keys.
+
+Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), alongside
+[SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS) (the catalog), [SkilLab-hub](https://github.com/spiderth0n/SkilLab-hub)
+(converter and linter) and [SkilLab-test](https://github.com/spiderth0n/SkilLab-test) (eval harness).
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Conversational results](#conversational-results)
+- [Architecture](#architecture)
+- [Friday](#friday)
+- [Sentinel: failure recovery](#sentinel-failure-recovery)
+- [Providers](#providers)
+- [Catalog sources](#catalog-sources)
+- [CLI](#cli)
+- [HTTP API](#http-api)
+- [MCP](#mcp)
+- [Desktop and mobile](#desktop-and-mobile)
+- [Docker](#docker)
+- [Package it with Replin](#package-it-with-replin)
+- [Testing](#testing)
+- [Limits](#limits)
+- [Design references and credits](#design-references-and-credits)
+- [Licence](#licence)
+
+## Quick start
+
+~~~bash
+pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"
+skillab-router route "Write a cold email to a new sales lead"
+skillab-router chat            # a conversation; type a number to pick a suggested option
+skillab-router demo            # offline tour: routing, a follow-up and a Sentinel heal
+skillab-router serve           # HTTP API + PWA on http://127.0.0.1:8788 (OpenAPI at /docs)
+~~~
+
+From source:
+
+~~~bash
+git clone https://github.com/spiderth0n/SkilLab-Router && cd SkilLab-Router
+make install        # venv + editable install with dev extras
+make test           # ruff + pytest, all offline
+make demo
+~~~
+
+As a library:
+
+~~~python
+from skillab_router import Router, RouterConfig
+
+router = Router(RouterConfig(provider="fake"))          # offline by default; try "ollama:llama3.1" or "openai:gpt-4o-mini"
+res = router.route("Write a cold email to a new sales lead")
+print(res.skill["id"])         # cold-email
+print(res.speech)              # one short line for text-to-speech, plus "You can say: ..."
+print(res.next_options)        # suggested next steps
+res = router.route("make it shorter", session_id=res.session_id)   # follow-ups reuse the skill and the last answer
+~~~
+
+By default the router uses the **offline fake model**. It returns deterministic placeholder output in the right shape, so you
+can see routing, healing and the interfaces working. For real answers, set a provider (see [Providers](#providers)) and point
+the router at a SkilLab-SKILLS checkout so it can read each skill's full SKILL.md:
+
+~~~bash
+git clone https://github.com/spiderth0n/SkilLab-SKILLS
+export SKILLAB_SKILLS_PATH=$PWD/SkilLab-SKILLS
+export SKILLAB_ROUTER_PROVIDER=ollama:llama3.1
+skillab-router route "Draft a privacy policy for my mobile app"
+~~~
+
+## Conversational results
+
+Every call returns a `RouteResult` with:
+
+| Field | What it holds |
+|---|---|
+| `status` | `ok`, `healed`, `degraded`, `needs_input`, `meta`, `no_skill` or `cancelled` |
+| `speech` | A short, plain line for Friday's TTS (no Markdown or URLs, lists capped at three items) and "You can say: ..." |
+| `display` | The full Markdown answer |
+| `next_options` | 2–4 suggested next steps: the skill's own, the model's, and router options such as "Use X instead" |
+| `skill`, `candidates` | The chosen skill (with licence and source) and the runners-up |
+| `intent` | Kind, tier, confidence, the reason it was chosen and which classifier decided |
+| `sentinel` | Detections, heals (with the healer used) and anything left unresolved |
+| `interrupt` | The question and choices when the router needs the user to decide |
+| `trace` | The graph nodes that ran, with timings |
+
+The router also understands conversational turns: "what can you do", "list coding skills", "say that again", "cancel",
+and follow-ups such as "make it shorter" or "more formal", which reuse the last skill with the previous answer as context.
+
+## Architecture
+
+~~~text
+                 ┌────────────────────────────────────────────────────────────────────────┐
+ request ──►  intake ──► classify ──skill──► prepare ──► execute ──► check ──ok──► respond ──► RouteResult
+                 │          │  ▲                ▲            ▲          │
+  session memory─┘          │  │                │            └── heal ◄─┘ failure (bounded retries)
+                            │  └─ clarify ──────┘   human-in-the-loop interrupt when two skills tie
+                            ├─meta──► meta ──follow-up──► prepare
+                            └─none──► prepare (direct answer, no skill)
+~~~
+
+| Module | Role |
+|---|---|
+| `catalog.py` | Loads skills.manifest.json, the per-tier indexes or the SkilLab-SKILLS MCP server; BM25-style ranked search over names, categories, triggers and descriptions |
+| `classify.py` | Deterministic keyword classifier (tier cues, meta intents, off-catalog detection) and an optional LLM reranker over the shortlist |
+| `executor.py` | Renders the skill's entry template, puts SKILL.md in the system prompt, adds the output contract, calls the provider, parses JSON |
+| `sentinel.py` | Detects the four failure classes, picks the matching healer, repairs and retries, queues unclassified failures |
+| `graph.py` | Built-in graph-plus-state engine: nodes, conditional edges, checkpoints (memory or file) and interrupts |
+| `lg_backend.py` | The same nodes on LangGraph (`engine="langgraph"`, optional extra) |
+| `session.py` | Conversation continuity: turns, last skill, last answer; memory or JSON files |
+| `speech.py` | Markdown to speech-ready text |
+| `providers/` | `ModelProvider` interface, one adapter file per provider (fake, openai, anthropic, ollama, cloudflare), auto-registry, local credential store |
+| `friday.py` | Friday adapter, config snippets for Friday's MCP loader, and a client for Friday's TTS |
+| `api.py`, `mcp_server.py`, `cli.py` | The HTTP API, MCP server and CLI over the same Router |
+| `harness.py` | Replays scripted conversations (YAML or JSON) and checks every turn |
+
+More detail: [docs/architecture.md](docs/architecture.md). Print the live graph with `skillab-router graph` (Mermaid).
+
+**Engines.** `engine="builtin"` (default) needs no dependencies. `engine="langgraph"` runs the identical nodes on
+LangGraph's StateGraph with its checkpointer and `interrupt()`. Install it with `pip install "skillab-router[langgraph]"`.
+`engine="auto"` picks LangGraph when it's installed. CI tests both engines on every OS and Python version.
+
+## Friday
+
+Friday loads external MCP servers from the `[tools.mcp]` section of its `config.toml` (`~/.openjarvis/config.toml`) and turns every
+tool into an agent tool. That is the supported extension point, so **Friday's code doesn't change**. The full guide is in
+[docs/friday.md](docs/friday.md).
+
+1. Install the router where Friday runs: `pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"`.
+2. Print the config block and paste it into Friday's config.toml:
+
+   ~~~bash
+   skillab-router friday-config                 # stdio: Friday starts the router itself
+   skillab-router friday-config --mode http     # HTTP: point Friday at a running router (Docker, another machine)
+   ~~~
+
+   ~~~toml
+   [tools.mcp]
+   enabled = true
+   servers = '[{"name": "skillab-router", "command": "skillab-router-mcp", "args": [], "include_tools": ["friday_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]}]'
+   ~~~
+
+3. Restart Friday (`./friday down && ./friday up`). Its agent now has a `friday_ask` tool. The tool returns
+   `SAY:` (read this aloud), `OPTIONS:` and `DETAILS:`, strips the wake word, and keeps a default `friday` session so follow-ups
+   and "first / second" answers to its questions carry over.
+
+Other ways to connect:
+
+- **Friday as the model.** `SKILLAB_ROUTER_PROVIDER=friday:qwen3.5:2b` with `FRIDAY_URL=http://localhost:8000/v1` and
+  `FRIDAY_API_KEY` (the key `./friday up` writes to Friday's `.env`). The router then runs skills on Friday's local model through its
+  OpenAI-compatible endpoint.
+- **Friday's voice.** `FridayClient().synthesize(result.speech)` returns WAV audio from Friday's `/v1/speech/synthesize`.
+- **Plain HTTP.** `POST /v1/friday {"text": "Hey Friday, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
+
+The MCP path was checked against Friday's own MCP client code (`ultron.mcp.client` with its stdio and Streamable HTTP
+transports) from a local clone. A full voice session through a running Friday has not been tested.
+
+## Sentinel: failure recovery
+
+After each execution the router checks the result for the four failure classes that the
+[Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/main/docs/sentinel.md) heals:
+
+| Class | Detected when | Runtime repair | Healer |
+|---|---|---|---|
+| Context overflow | The prompt is over the token budget before running, or generation stopped on length | Compress the context (keep head and tail), raise the output budget, ask for brevity | `context-overflow-healer-<tier>` |
+| Format loss | The reply isn't the JSON shape, required keys are missing, `next_options` is empty, or the summary is too long to speak | Re-prompt with a strict contract and JSON mode | `format-loss-healer-<tier>` |
+| Drift | The reply covers under a third of the request's key words | Restate the request and constraints, then re-run | `drift-healer-<tier>` |
+| Hallucination | Links, or two or more figures, appear that aren't in the request, context or skill | Re-run grounded in the input only; as a last resort, strip unverified links | `hallucination-healer-<tier>` |
+| Anything else | Provider errors, empty replies | Retry once, and log the failure in the self-expanding healer's queue | `self-expanding-healer` |
+
+`<tier>` is the tier of the skill that failed (handy, coding or architecture). Retries are bounded
+(`max_heal_attempts`, default 2). If the result still fails, it comes back as `degraded` with notes and an option to ask the healer
+for a fix. Each heal records a **proposal** for a permanent skill patch, for human review. Following the healers' own rules,
+nothing is ever applied automatically. Unclassified failures are clustered by signature, and `skillab-router queue` or
+`GET /v1/sentinel/queue` shows draft healers waiting for review.
+
+You can also use the Sentinel on its own:
+
+- `sentinel_check` / `POST /v1/sentinel/check` checks any output, for example one Friday's own model produced.
+- `heal_skill` / `skillab-router heal <skill> "evidence"` runs the matching healer skill to get a diagnosis and a patch proposal.
+
+## Providers
+
+Models plug in through one interface, `ModelProvider`, which covers `complete()`/`chat()`, optional `stream()` and
+`capabilities`. Each provider is **one adapter file** in `src/skillab_router/providers/` and is auto-registered.
+Full guide: [docs/providers.md](docs/providers.md).
+
+| Spec | Adapter | Settings (env var) |
+|---|---|---|
+| `fake` (default) | `fake.py` | none. `fake:drift`, `fake:format_loss`, `fake:hallucination`, `fake:overflow`, `fake:error` and `fake:empty` inject one failure to exercise the Sentinel (add `!` to repeat it) |
+| `openai:<model>`, `openai:<model>@<base_url>` | `openai.py` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (any OpenAI-compatible server; no key needed locally) |
+| `xai:<model>`, `friday:<model>` | `openai.py` presets | `XAI_API_KEY`; `FRIDAY_URL`, `FRIDAY_API_KEY` |
+| `anthropic:<model>` | `anthropic.py` | `ANTHROPIC_API_KEY` |
+| `ollama:<model>` | `ollama.py` | `OLLAMA_HOST` (no key) |
+| `cloudflare:<model>` | `cloudflare.py` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, plus `CLOUDFLARE_AI_MODE=native` (`/accounts/{id}/ai/run/{model}`) or `openai` (`/ai/v1/chat/completions`) |
+
+**Selecting one:** `--provider` or `RouterConfig(provider=...)`, then `SKILLAB_ROUTER_PROVIDER` (environment or `.env`), then
+`[default] provider` in your user config, then `fake`.
+
+**Keys stay local and out of the repo.** Settings are resolved from the environment, then a gitignored `.env`, then the OS
+keyring (optional `[keyring]` extra), then a per-user config file (`~/.config/skillab-router/config.toml` on Linux, the
+Application Support folder on macOS, `%APPDATA%` on Windows, written with mode 600). Keys are never logged and are masked in
+errors and `repr()`. `tools/secret_scan.py` fails CI on anything that looks like a real credential.
+
+~~~bash
+skillab-router providers set anthropic api_key      # hidden prompt; --keyring for the OS keyring; --default to select it
+skillab-router providers list                        # all providers, masked values, and where each one comes from
+skillab-router providers test anthropic              # one tiny live call
+skillab-router providers remove anthropic
+~~~
+
+Placeholder examples: [`examples/providers/`](examples/providers) (openai, anthropic, ollama and cloudflare `.toml`) and
+[`.env.example`](.env.example).
+
+**Add a provider in one file.** Copy `providers/_template.py` to `providers/<name>.py`, then set `name`, `settings` and
+`complete()`. `@register_provider` does the rest. Other packages can register through the `skillab_router.providers` entry-point
+group.
+
+**Classification** uses the deterministic keyword classifier by default. It scores the request against the manifest's names,
+categories, triggers and descriptions, with no embeddings and no network. `--classifier llm` lets the provider pick from
+the keyword shortlist, and keeps the keyword choice on any error.
+
+**Honesty note:** real-provider calls are **untested in CI**. Default CI runs everything on the fake provider and checks each
+adapter's request and response shape, streaming, error handling and key masking against `httpx.MockTransport`. Live tests
+(`pytest -m integration`, with `openai`/`anthropic`/`ollama`/`cloudflare` markers) skip themselves without credentials. They run
+only from the manual **Live providers (opt-in)** workflow, which isn't a required check.
+
+## Catalog sources
+
+| `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |
+|---|---|
+| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB), so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
+| `/path/to/SkilLab-SKILLS` | A checkout: skills.manifest.json, or the per-tier `skills/<tier>/index.json` files if the manifest is missing |
+| `/path/to/skills.manifest.json` | One manifest file |
+| `https://.../skills.manifest.json` | A remote manifest |
+| `mcp:python /path/to/SkilLab-SKILLS/tools/mcp_server.py` | The SkilLab-SKILLS MCP server (list_skills, then get_skill), which also serves SKILL.md |
+
+SKILL.md text comes from `SKILLAB_SKILLS_PATH`, then the MCP server, then GitHub raw if `SKILLAB_ROUTER_FETCH_SKILL_MD=1`. Without
+any of these, the router uses the skill's description.
+
+## CLI
+
+~~~text
+skillab-router route "..." [--json] [--speech] [--skill ID] [--session S] [--no-clarify]
+skillab-router resume SESSION "second"        answer a pending question
+skillab-router chat                           interactive conversation
+skillab-router classify "..."                 intent and shortlist, runs nothing
+skillab-router skills [QUERY] [--tier T]      search or list the catalog
+skillab-router show SKILL_ID
+skillab-router healers | check REQUEST OUTPUT | heal SKILL "evidence" | queue
+skillab-router friday "Hey Friday, ..."       one voice turn through the Friday adapter
+skillab-router friday-config [--mode http]    the [tools.mcp] block for Friday
+skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
+skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
+skillab-router harness examples/scenarios/*.yaml
+skillab-router graph | info | demo | version
+Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
+~~~
+
+## HTTP API
+
+`skillab-router serve` starts FastAPI on 127.0.0.1:8788, with interactive docs at `/docs` and the schema at `/openapi.json`.
+Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*` and `/mcp`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/v1/route` | Route and run a request |
+| POST | `/v1/sessions/{id}/resume` | Answer a pending question |
+| GET | `/v1/sessions/{id}` | Turns and any pending question |
+| POST | `/v1/classify` | Intent and shortlist |
+| GET | `/v1/skills?q=&tier=&category=`, `/v1/skills/{id}` | Catalog |
+| GET | `/v1/healers`, `/v1/sentinel/queue` | Sentinel |
+| POST | `/v1/sentinel/check`, `/v1/sentinel/heal` | Check an output; get a healer's proposal |
+| POST | `/v1/speech`, `/v1/friday` | Speech text; one Friday turn |
+| POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
+| GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
+
+~~~bash
+curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"request": "Create an incident postmortem"}'
+~~~
+
+## MCP
+
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 13 tools:
+`route_request`, `friday_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak` and `router_info`.
+
+Claude Desktop (`claude_desktop_config.json`):
+
+~~~json
+{ "mcpServers": { "skillab-router": { "command": "skillab-router-mcp", "env": { "SKILLAB_ROUTER_PROVIDER": "fake" } } } }
+~~~
+
+## Desktop and mobile
+
+- **PWA:** `skillab-router serve`, then open http://127.0.0.1:8788/. It's an installable app that works from 360 px phones to
+  desktops, has a microphone button (Web Speech API, where the browser supports it) and a "Speak" toggle that reads the
+  speech line aloud. It also keeps an offline shell. A static copy is at https://spiderth0n.github.io/SkilLab-Router/app/; point
+  it at your router in ⚙.
+- **MCP clients:** Claude Desktop, IDE agents and Friday, using stdio or HTTP.
+- **Mobile plugins:** with [Replin](#package-it-with-replin).
+
+## Docker
+
+~~~bash
+docker compose up -d                      # router on http://127.0.0.1:8788 (fake model)
+docker compose --profile ollama up -d     # plus an Ollama server; set SKILLAB_ROUTER_PROVIDER=ollama:llama3.1 in .env
+~~~
+
+The image runs as a non-root user and binds 0.0.0.0 inside the container. Compose publishes the port on 127.0.0.1 only. If you
+expose it further, set `SKILLAB_ROUTER_TOKEN`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
+`/skills` (see `compose.yaml`). For Friday in Docker, use the HTTP mode with
+`url: http://host.docker.internal:8788/mcp`, or join both stacks to one network.
+
+## Package it with Replin
+
+[Replin](https://github.com/spiderth0n/Replin) turns the MCP server into plugins for Claude Desktop, generic MCP clients,
+Android and iOS. The manifest is `replin.manifest.json`:
+
+~~~bash
+pip install git+https://github.com/spiderth0n/Replin
+replin convert replin.manifest.json --target claude_desktop --out dist
+replin convert replin.manifest.json --target generic_mcp    --out dist
+replin convert replin.manifest.json --target android_shell  --out dist
+replin convert replin.manifest.json --target ios_shell      --out dist
+~~~
+
+## Testing
+
+~~~bash
+make test                       # ruff + secret scan + pytest (offline, about 4 s)
+make integration                # live provider tests; each skips without credentials
+skillab-router harness examples/scenarios/*.yaml
+pip install -e ".[ecosystem]"   # SkilLab-hub and SkilLab-test from GitHub, for tests/test_ecosystem.py
+~~~
+
+CI runs ruff and pytest on Ubuntu, macOS and Windows with Python 3.11, 3.12 and 3.13, with LangGraph installed so both engines
+are covered. A separate job installs SkilLab-hub and SkilLab-test from GitHub, and another builds the Docker image and
+smoke-tests it.
+
+## Limits
+
+- **Real models are untested in CI.** Every default test uses the offline fake model, so the tests check routing, the graph,
+  healing and the interfaces, not answer quality. The OpenAI, Anthropic, Ollama and Cloudflare adapters are tested against
+  mocked HTTP shapes only. Live tests exist, but run only on demand.
+- **The keyword classifier is lexical.** It has no embeddings, so synonyms it has never seen (for example "workout" when the
+  skills say "fitness") can miss. When nothing scores well, the router gives a direct answer and suggests skills. Use
+  `--classifier llm` with a real model for better recall.
+- **Sentinel detectors are heuristics.** Drift is word coverage, and hallucination is unsupported links and figures. They catch
+  clear failures, but they can't verify facts, and long legitimate answers with many figures can trigger a false positive.
+- **Healer proposals are text for a human.** At runtime, a "heal" is a targeted re-prompt. The healer skills' diagnosis and
+  patch workflow runs only when you call `heal_skill` with a real model.
+- **The bundled snapshot can lag.** It matches SkilLab-SKILLS at the commit stored in its metadata. Point `--catalog` at a
+  checkout to get newer skills.
+- **Sessions are in memory unless you pass `--persist`.** LangGraph checkpoints are in memory either way.
+- **Friday.** The MCP integration was checked with Friday's client code, not in a live voice session. Friday's agent has to
+  choose to call `friday_ask`; small local models may need a system-prompt hint.
+
+## Design references and credits
+
+SkilLab-Router is independent code. It borrows these ideas, credited here:
+
+| Project | Licence | What it inspired |
+|---|---|---|
+| [langchain-ai/langgraph](https://github.com/langchain-ai/langgraph) | MIT | The graph-plus-state model: nodes returning partial updates, conditional edges, per-thread checkpoints and `interrupt()`/resume for human-in-the-loop. It's an optional dependency (`engine="langgraph"`), and `graph.py` reimplements the model without it |
+| [wess/vive](https://github.com/wess/vive) | MIT | The harness pattern: a layer between clients and model providers that injects session context and routes tasks. Here that's the intake node's session memory and the scenario harness |
+| [Zie619/n8n-workflows](https://github.com/Zie619/n8n-workflows) | MIT | Catalog and route: one machine-readable index of a large collection, with ranked search over names, descriptions and categories, used to pick an item |
+| [Anil-matcha/Open-Generative-AI](https://github.com/Anil-matcha/Open-Generative-AI) | MIT | The MCP-driven tool interface: every core action is one MCP tool with a JSON schema, reachable by any MCP client |
+| [Ch1nyzzz/vibe-workflow-mcp](https://github.com/Ch1nyzzz/vibe-workflow-mcp) | **No licence** | Session-state continuity across tool calls, as a **design reference only**. No code was copied |
+
+Skills, healers and their texts come from [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), which records each
+skill's source and licence. The router shows them in every result. [Friday](https://github.com/spiderth0n/Friday) is
+Apache-2.0, and this repo contains none of its code.
+
+## Licence
+
+The source code is [MIT](LICENSE). End users of built, packaged or hosted distributions (for example Replin plugins) are also
+covered by the [EULA](EULA.md). Third-party notices are in [NOTICE](NOTICE).

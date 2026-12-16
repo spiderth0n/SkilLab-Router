@@ -1,0 +1,20 @@
+SkilLab-Router
+Copyright (c) 2026 spiderth0n and contributors. Licensed under the MIT License (see LICENSE).
+
+This repository contains original code only. It was designed with reference to the projects below; no code
+from them is included unless stated.
+
+- langchain-ai/langgraph (MIT) - graph + state orchestration model, checkpoints and interrupts. Optional
+  runtime dependency ("langgraph" extra); not vendored.
+- wess/vive (MIT) - harness pattern (context injection and task routing between clients and providers).
+- Zie619/n8n-workflows (MIT) - catalog-and-route pattern.
+- Anil-matcha/Open-Generative-AI (MIT) - MCP-driven tool interface.
+- Ch1nyzzz/vibe-workflow-mcp (no licence) - session-state continuity, used as a design reference only.
+  No code, text or assets were copied.
+
+Data: src/skillab_router/data/catalog.json.gz is a compact snapshot of skills.manifest.json from
+SkilLab-SKILLS (https://github.com/spiderth0n/SkilLab-SKILLS, MIT). Each skill there keeps its own source
+and licence (MIT, Apache-2.0 or CC0), which the snapshot preserves and the router reports with every result.
+
+Friday (https://github.com/spiderth0n/Friday, Apache-2.0) is an integration target only; none of its code is
+included.

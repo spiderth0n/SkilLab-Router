@@ -1,0 +1,69 @@
+"""Router configuration, read from arguments or SKILLAB_ROUTER_* environment variables."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def default_state_dir() -> Path:
+    env = os.environ.get("SKILLAB_ROUTER_HOME")
+    if env:
+        return Path(env).expanduser()
+    return Path.home() / ".skillab-router"
+
+
+@dataclass
+class RouterConfig:
+    """Everything the router needs. All fields have offline-safe defaults.
+
+    provider        "<name>[:<model>]" for any registered provider: fake (offline, the default), openai, xai, friday,
+                    anthropic, ollama, cloudflare, or "openai:<model>@<base_url>" for OpenAI-compatible servers.
+    classifier      "keyword" (deterministic, default) or "llm" (provider reranks the keyword shortlist).
+    catalog         "bundled" (snapshot shipped in the wheel), a path to skills.manifest.json, a SkilLab-SKILLS
+                    checkout, an https URL to a manifest, or "mcp:<command>" for the SkilLab-SKILLS MCP server.
+    skills_path     Optional local SkilLab-SKILLS checkout used to read full SKILL.md instructions.
+    engine          "auto" (LangGraph if installed, else the built-in engine), "builtin" or "langgraph".
+    """
+
+    provider: str | None = None  # None: SKILLAB_ROUTER_PROVIDER, then the user config file, then "fake"
+    classifier: str = "keyword"
+    catalog: str = "bundled"
+    skills_path: str | None = None
+    fetch_remote_skill_md: bool = False
+    engine: str = "builtin"
+    state_dir: Path = field(default_factory=default_state_dir)
+    persist_sessions: bool = False
+    min_score: float = 5.0
+    ambiguity_margin: float = 0.04
+    max_heal_attempts: int = 2
+    context_budget_tokens: int = 6000
+    speech_max_words: int = 40
+    sentinel: bool = True
+    allow_sentinel_routing: bool = True
+
+    @classmethod
+    def from_env(cls, **overrides) -> RouterConfig:
+        env = os.environ
+        cfg = cls()
+        mapping = {
+            "provider": "SKILLAB_ROUTER_PROVIDER",
+            "classifier": "SKILLAB_ROUTER_CLASSIFIER",
+            "catalog": "SKILLAB_ROUTER_CATALOG",
+            "skills_path": "SKILLAB_SKILLS_PATH",
+            "engine": "SKILLAB_ROUTER_ENGINE",
+        }
+        for attr, key in mapping.items():
+            if env.get(key):
+                setattr(cfg, attr, env[key])
+        if env.get("SKILLAB_ROUTER_HOME"):
+            cfg.state_dir = Path(env["SKILLAB_ROUTER_HOME"]).expanduser()
+        if env.get("SKILLAB_ROUTER_PERSIST", "").lower() in ("1", "true", "yes"):
+            cfg.persist_sessions = True
+        if env.get("SKILLAB_ROUTER_FETCH_SKILL_MD", "").lower() in ("1", "true", "yes"):
+            cfg.fetch_remote_skill_md = True
+        for k, v in overrides.items():
+            if v is not None:
+                setattr(cfg, k, v)
+        return cfg

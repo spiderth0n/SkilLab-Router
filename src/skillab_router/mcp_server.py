@@ -1,0 +1,169 @@
+"""MCP server for SkilLab-Router: stdio (newline-delimited JSON-RPC 2.0) and the HTTP /mcp endpoint in api.py.
+
+The tool surface follows the MCP-driven tool interface of Anil-matcha/Open-Generative-AI (MIT): every core
+action is one MCP tool with a JSON schema, so any MCP client (Friday, Claude Desktop, IDE agents) can drive it.
+
+    skillab-router-mcp                      # stdio
+    skillab-router mcp --once route_request '{"request": "write a cold email"}'
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import Any, TextIO
+
+from . import __version__
+
+PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+
+
+def _obj(props: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
+    return {"type": "object", "properties": props, "required": required or []}
+
+
+S = {"type": "string"}
+TOOLS: list[dict[str, Any]] = [
+    {"name": "route_request", "description": "Route a natural-language request to the best SkilLab skill, run it, check it with the Sentinel healers and return the result with a speech-ready line and next options.",
+     "inputSchema": _obj({"request": S, "session_id": S, "context": S, "skill": {**S, "description": "Force a skill id"},
+                          "constraints": {"type": "array", "items": S}, "inputs": {"type": "object"},
+                          "clarify": {"type": "boolean", "description": "Ask when two skills tie (default true)"}}, ["request"])},
+    {"name": "friday_ask", "description": "Voice-first variant of route_request for Friday: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
+     "inputSchema": _obj({"text": S, "session_id": S}, ["text"])},
+    {"name": "resume_session", "description": "Answer the router's pending question (for example which skill to use) and continue.",
+     "inputSchema": _obj({"session_id": S, "answer": S}, ["session_id", "answer"])},
+    {"name": "classify_intent", "description": "Classify a request: intent kind, tier, confidence and the skill shortlist. Runs nothing.",
+     "inputSchema": _obj({"request": S}, ["request"])},
+    {"name": "search_skills", "description": "Ranked search over the SkilLab-SKILLS catalog.",
+     "inputSchema": _obj({"query": S, "limit": {"type": "integer"}, "tier": S}, ["query"])},
+    {"name": "list_skills", "description": "List skills, optionally by tier (handy, coding, architecture, sentinel) and category.",
+     "inputSchema": _obj({"tier": S, "category": S})},
+    {"name": "get_skill", "description": "One skill's definition and, when available, its SKILL.md.",
+     "inputSchema": _obj({"id": S}, ["id"])},
+    {"name": "list_healers", "description": "The 13 Sentinel healers the router uses for failure recovery.", "inputSchema": _obj({})},
+    {"name": "sentinel_check", "description": "Check any output for drift, hallucination, format loss or context overflow and name the healer that fits.",
+     "inputSchema": _obj({"request": S, "output": S, "skill_id": S, "context": S}, ["request", "output"])},
+    {"name": "heal_skill", "description": "Ask the matching Sentinel healer to diagnose a skill's failure and propose a patch (proposal only, never applied).",
+     "inputSchema": _obj({"skill_id": S, "failure": S, "results_path": S, "failure_class": S}, ["skill_id", "failure"])},
+    {"name": "sentinel_queue", "description": "Unclassified failures clustered by the self-expanding healer for review.",
+     "inputSchema": _obj({"min_size": {"type": "integer"}})},
+    {"name": "speak", "description": "Turn Markdown into one short, speech-ready paragraph.", "inputSchema": _obj({"text": S, "max_words": {"type": "integer"}}, ["text"])},
+    {"name": "router_info", "description": "Version, engine, provider and catalog counts.", "inputSchema": _obj({})},
+]
+
+
+class Server:
+    def __init__(self, router: Any = None):
+        self._router = router
+
+    @property
+    def router(self):
+        if self._router is None:
+            from .config import RouterConfig
+            from .router import Router
+
+            self._router = Router(RouterConfig.from_env())
+        return self._router
+
+    def call(self, name: str, a: dict[str, Any]) -> Any:
+        r = self.router
+        if name == "route_request":
+            return r.route(a["request"], a.get("session_id"), a.get("context", ""), a.get("constraints"), a.get("inputs"),
+                           a.get("skill"), a.get("clarify", True)).to_dict()
+        if name == "friday_ask":
+            from .friday import FridayAdapter
+
+            return FridayAdapter(r).handle(a["text"], a.get("session_id")).as_text()
+        if name == "resume_session":
+            return r.resume(a["session_id"], a["answer"]).to_dict()
+        if name == "classify_intent":
+            d = r.classify(a["request"]).to_dict()
+            d["next_options"] = ["route_request to run it", "search_skills to compare others"]
+            return d
+        if name == "search_skills":
+            hits = r.search(a["query"], int(a.get("limit") or 5), a.get("tier"))
+            return {"query": a["query"], "matches": hits,
+                    "next_options": [f"route_request with skill {hits[0]['id']}" if hits else "rephrase the query", "list_skills by tier"]}
+        if name == "list_skills":
+            rows = [s.brief() for s in r.catalog.list(a.get("tier"), a.get("category"))]
+            return {"count": len(rows), "skills": rows, "next_options": ["get_skill for details", "route_request to run one"]}
+        if name == "get_skill":
+            return {**r.get_skill(a["id"]), "next_options": ["route_request with this skill", "search_skills for alternatives"]}
+        if name == "list_healers":
+            return {"healers": [s.brief() for s in r.catalog.healers()], "next_options": ["sentinel_check an output", "heal_skill to get a patch proposal"]}
+        if name == "sentinel_check":
+            return r.check_output(a["request"], a["output"], a.get("skill_id"), a.get("context", ""))
+        if name == "heal_skill":
+            return r.heal(a["skill_id"], a["failure"], a.get("results_path"), a.get("failure_class")).to_dict()
+        if name == "sentinel_queue":
+            return {"clusters": r.sentinel.queue.clusters(int(a.get("min_size") or 2)), "total": len(r.sentinel.queue.items),
+                    "next_options": ["Run the self-expanding healer on a cluster", "Review the drafts"]}
+        if name == "speak":
+            from .speech import to_speech
+
+            return {"speech": to_speech(a["text"], int(a.get("max_words") or 40))}
+        if name == "router_info":
+            return r.info()
+        raise KeyError(f"unknown tool {name!r}")
+
+    def handle(self, msg: dict[str, Any]) -> dict[str, Any] | None:
+        mid, method = msg.get("id"), msg.get("method", "")
+        if mid is None and method.startswith("notifications/"):
+            return None
+        try:
+            if method == "initialize":
+                asked = (msg.get("params") or {}).get("protocolVersion")
+                result: Any = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[1],
+                               "capabilities": {"tools": {"listChanged": False}},
+                               "serverInfo": {"name": "skillab-router", "version": __version__},
+                               "instructions": "Call route_request (or friday_ask for voice) with the user's request. Every result has next_options."}
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": TOOLS}
+            elif method == "tools/call":
+                p = msg.get("params") or {}
+                try:
+                    data = self.call(p.get("name", ""), p.get("arguments") or {})
+                    text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+                    result = {"content": [{"type": "text", "text": text}], "isError": False}
+                except Exception as exc:  # noqa: BLE001 - tool errors are reported to the client, not raised
+                    result = {"content": [{"type": "text", "text": f"error: {type(exc).__name__}: {exc}"}], "isError": True}
+            else:
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+        except Exception as exc:  # noqa: BLE001
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(exc)}}
+        if mid is None:
+            return None
+        return {"jsonrpc": "2.0", "id": mid, "result": result}
+
+
+def serve(server: Server | None = None, stdin: TextIO | None = None, stdout: TextIO | None = None) -> None:
+    server = server or Server()
+    stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            stdout.write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}) + "\n")
+            stdout.flush()
+            continue
+        msgs = msg if isinstance(msg, list) else [msg]
+        replies = [r for r in (server.handle(m) for m in msgs) if r is not None]
+        if replies:
+            stdout.write(json.dumps(replies if isinstance(msg, list) else replies[0], ensure_ascii=False) + "\n")
+            stdout.flush()
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+        sys.stdin.reconfigure(encoding="utf-8")
+    serve()
+
+
+if __name__ == "__main__":
+    main()

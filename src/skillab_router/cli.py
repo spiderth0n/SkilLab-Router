@@ -1,0 +1,385 @@
+"""Command line: skillab-router (Typer). Every command prints suggested next options."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import typer
+
+from . import __version__
+
+app = typer.Typer(add_completion=False, no_args_is_help=True, help="SkilLab-Router: route requests to SkilLab skills, run them, heal failures.")
+_opts: dict[str, Any] = {}
+_router: list[Any] = []
+
+
+def router():
+    if not _router:
+        from .config import RouterConfig
+        from .router import Router
+
+        _router.append(Router(RouterConfig.from_env(**_opts)))
+    return _router[0]
+
+
+def out(data: Any, as_json: bool) -> None:
+    if as_json:
+        typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def next_opts(opts: list[str]) -> None:
+    typer.echo("\nNext options:")
+    for i, o in enumerate(opts, 1):
+        typer.echo(f"  {i}. {o}")
+
+
+@app.callback()
+def main_options(
+    provider: str = typer.Option(None, "--provider", "-p", help="fake (default), openai:<m>, anthropic:<m>, ollama:<m>, xai:<m>, friday:<m>"),
+    catalog: str = typer.Option(None, "--catalog", help="bundled, a skills.manifest.json path, a SkilLab-SKILLS checkout, a URL or mcp:<cmd>"),
+    skills_path: str = typer.Option(None, "--skills-path", help="Local SkilLab-SKILLS checkout for full SKILL.md text"),
+    engine: str = typer.Option(None, "--engine", help="builtin, langgraph or auto"),
+    classifier: str = typer.Option(None, "--classifier", help="keyword (default) or llm"),
+    persist: bool = typer.Option(None, "--persist/--no-persist", help="Keep sessions and checkpoints under ~/.skillab-router"),
+):
+    _opts.update({k: v for k, v in dict(provider=provider, catalog=catalog, skills_path=skills_path, engine=engine,
+                                        classifier=classifier, persist_sessions=persist).items() if v is not None})
+
+
+def _show(res, as_json: bool, speech_only: bool = False) -> None:
+    if as_json:
+        out(res.to_dict(), True)
+        return
+    if speech_only:
+        typer.echo(res.speech)
+        return
+    typer.echo(f"[{res.status}] session {res.session_id}" + (f" | skill {res.skill['id']} ({res.skill['tier']})" if res.skill else ""))
+    for h in res.sentinel.get("heals", []) if res.sentinel else []:
+        typer.echo(f"  sentinel: {h['cls']} -> {h['healer']['id']}: {h['strategy']}")
+    typer.echo("")
+    typer.echo(res.to_text())
+    typer.echo(f"\nSpeech: {res.speech}")
+
+
+@app.command()
+def route(request: list[str] = typer.Argument(..., help="The request"),
+          session: str = typer.Option(None, "--session", "-s"), context: str = typer.Option("", "--context", "-c"),
+          skill: str = typer.Option(None, "--skill", help="Force a skill id"),
+          no_clarify: bool = typer.Option(False, "--no-clarify", help="Never stop to ask which skill"),
+          as_json: bool = typer.Option(False, "--json"), speech: bool = typer.Option(False, "--speech", help="Print only the speech line")):
+    """Classify, select, run and check one request."""
+    res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify)
+    _show(res, as_json, speech)
+
+
+@app.command()
+def resume(session: str, answer: list[str], as_json: bool = typer.Option(False, "--json")):
+    """Answer a pending question (for example which skill to use)."""
+    _show(router().resume(session, " ".join(answer)), as_json)
+
+
+@app.command()
+def chat(session: str = typer.Option(None, "--session", "-s")):
+    """Interactive conversation. Type a number to pick a suggested option, 'quit' to leave."""
+    r = router()
+    typer.echo(f"SkilLab-Router {__version__} ({r.catalog.counts()['total']} skills, provider {r.provider.name}). Type 'quit' to leave.")
+    sid, last_opts = session, []
+    while True:
+        try:
+            text = input("\nyou> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if text.lower() in ("quit", "exit", "q"):
+            break
+        if not text:
+            continue
+        if text.isdigit() and last_opts and 1 <= int(text) <= len(last_opts) and not (sid and r.pending(sid)):
+            text = last_opts[int(text) - 1]
+        res = r.resume(sid, text) if sid and r.pending(sid) else r.route(text, sid)
+        sid, last_opts = res.session_id, res.next_options
+        typer.echo("")
+        typer.echo(res.to_text())
+
+
+@app.command()
+def classify(request: list[str], as_json: bool = typer.Option(False, "--json")):
+    """Show the intent and skill shortlist without running anything."""
+    it = router().classify(" ".join(request))
+    if as_json:
+        return out(it.to_dict(), True)
+    typer.echo(f"intent: {it.kind}/{it.action}  tier: {it.tier}  confidence: {it.confidence:.2f}  ambiguous: {it.ambiguous}")
+    typer.echo(f"reason: {it.reason}")
+    for h in it.candidates:
+        typer.echo(f"  {h.score:6.2f}  {h.skill.id}  ({h.skill.tier}/{h.skill.category})")
+    next_opts(["skillab-router route \"...\" to run it", "skillab-router show <skill-id>"])
+
+
+@app.command()
+def skills(query: list[str] = typer.Argument(None), tier: str = typer.Option(None, "--tier", "-t"),
+           category: str = typer.Option(None, "--category"), limit: int = typer.Option(15, "--limit", "-n"),
+           as_json: bool = typer.Option(False, "--json")):
+    """Search the catalog, or list by tier and category."""
+    r = router()
+    q = " ".join(query or [])
+    rows = r.search(q, limit, tier) if q else [s.brief() for s in r.catalog.list(tier, category)][:limit]
+    if as_json:
+        return out(rows, True)
+    if not q:
+        typer.echo(json.dumps(r.catalog.counts()))
+    for row in rows:
+        typer.echo(f"  {row['id']:<44} {row['tier']}/{row['category']}" + (f"  ({row['score']})" if "score" in row else ""))
+    next_opts(["skillab-router show <id>", "skillab-router route --skill <id> \"request\""])
+
+
+@app.command()
+def show(skill_id: str, as_json: bool = typer.Option(False, "--json")):
+    """One skill's definition (and SKILL.md when a local checkout is configured)."""
+    d = router().get_skill(skill_id)
+    if as_json:
+        return out(d, True)
+    typer.echo(f"{d['name']} [{d['id']}] {d['tier']}/{d['category']}  licence {d['license']}")
+    typer.echo(d["description"])
+    if d.get("source"):
+        typer.echo(f"source: {d['source'].get('url') or d['source'].get('repo')}")
+    typer.echo("SKILL.md: " + ("loaded" if d.get("skill_md") else "not available offline (set --skills-path)"))
+    next_opts([f"skillab-router route --skill {skill_id} \"your request\"", "skillab-router skills <query>"])
+
+
+@app.command()
+def healers():
+    """List the Sentinel healers."""
+    for s in router().catalog.healers():
+        typer.echo(f"  {s.id:<40} {s.category}")
+    next_opts(["skillab-router check \"request\" output.txt", "skillab-router heal <skill-id> \"evidence\""])
+
+
+@app.command()
+def check(request: str, output: str = typer.Argument(..., help="Output text, or a path to a file with it"),
+          skill: str = typer.Option(None, "--skill"), as_json: bool = typer.Option(True, "--json/--text")):
+    """Run the Sentinel detectors on an output produced elsewhere."""
+    p = Path(output)
+    text = p.read_text(encoding="utf-8") if len(output) < 260 and p.is_file() else output
+    out(router().check_output(request, text, skill), True)
+
+
+@app.command()
+def heal(skill_id: str, failure: list[str], results: str = typer.Option(None, "--results", help="SkilLab-test results JSON"),
+         failure_class: str = typer.Option(None, "--class"), as_json: bool = typer.Option(False, "--json")):
+    """Ask the matching healer for a diagnosis and a patch proposal (never applied)."""
+    _show(router().heal(skill_id, " ".join(failure), results, failure_class), as_json)
+
+
+@app.command()
+def queue(min_size: int = 2):
+    """Unclassified failures clustered by the self-expanding healer (use --persist to keep them across runs)."""
+    r = router()
+    out({"total": len(r.sentinel.queue.items), "clusters": r.sentinel.queue.clusters(min_size)}, True)
+
+
+@app.command()
+def speak(text: list[str], max_words: int = 40):
+    """Convert Markdown into speech-ready text."""
+    from .speech import to_speech
+
+    typer.echo(to_speech(" ".join(text), max_words))
+
+
+@app.command()
+def friday(text: list[str], session: str = typer.Option(None, "--session", "-s"), as_json: bool = typer.Option(False, "--json")):
+    """One Friday voice turn through the adapter (wake word stripped, pending questions answered)."""
+    from .friday import FridayAdapter
+
+    rep = FridayAdapter(router()).handle(" ".join(text), session)
+    typer.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False) if as_json else rep.as_text())
+
+
+@app.command("friday-config")
+def friday_config(mode: str = typer.Option("stdio", help="stdio or http"), url: str = "http://localhost:8788/mcp",
+                  token: str = typer.Option(None, help="Bearer token for http mode"), as_json: bool = typer.Option(False, "--json")):
+    """Print the [tools.mcp] block to paste into Friday's config.toml (or the JSON for mcp-servers.json)."""
+    from .friday import friday_config_toml, mcp_server_entry
+
+    if as_json:
+        typer.echo(json.dumps([mcp_server_entry(mode, url, token)], indent=2))
+    else:
+        typer.echo(friday_config_toml(mode, url, token))
+
+
+@app.command()
+def serve(host: str = "127.0.0.1", port: int = 8788):
+    """Run the HTTP API (OpenAPI at /docs), the MCP-over-HTTP endpoint (/mcp) and the PWA (/)."""
+    import uvicorn
+
+    from .api import create_app
+
+    uvicorn.run(create_app(router()), host=host, port=port)
+
+
+@app.command()
+def mcp(once: str = typer.Option(None, "--once", help="Call one tool and exit"), args: str = typer.Option("{}", "--args")):
+    """Run the MCP server on stdio, or call one tool with --once NAME --args JSON."""
+    from .mcp_server import Server
+    from .mcp_server import serve as serve_stdio
+
+    srv = Server(router())
+    if once:
+        data = srv.call(once, json.loads(args))
+        typer.echo(data if isinstance(data, str) else json.dumps(data, indent=2, ensure_ascii=False))
+        return
+    serve_stdio(srv)
+
+
+@app.command()
+def harness(paths: list[Path], as_json: bool = typer.Option(False, "--json")):
+    """Replay scenario files (YAML or JSON) and check every turn."""
+    from .harness import load_scenario, run_scenario
+
+    reports = [run_scenario(load_scenario(p)) for p in paths]
+    if as_json:
+        out(reports, True)
+    else:
+        for rep in reports:
+            typer.echo(f"{'PASS' if rep['passed'] else 'FAIL'}  {rep['name']}")
+            for s in rep["steps"]:
+                if not s["ok"]:
+                    typer.echo(f"    step {s['step']}: {'; '.join(s['errors'])}")
+    if not all(r["passed"] for r in reports):
+        raise typer.Exit(1)
+
+
+@app.command()
+def graph():
+    """Print the routing graph as Mermaid."""
+    r = router()
+    typer.echo(r.build_graph().compile().mermaid())
+
+
+@app.command()
+def info():
+    """Version, engine, provider and catalog counts."""
+    out(router().info(), True)
+
+
+@app.command()
+def demo():
+    """A short offline tour: routing, a follow-up, a clarifying question and a Sentinel heal."""
+    from .config import RouterConfig
+    from .providers import FakeProvider
+    from .router import Router
+
+    r = router()
+    for text in ("Write a cold email to a new sales lead", "make it shorter", "Review my REST API pull request",
+                 "Design a scalable microservice architecture on AWS", "what can you do"):
+        res = r.route(text, session_id="demo", clarify=False)
+        typer.echo(f"\n> {text}\n[{res.status}] {(res.skill or {}).get('id', '-')}\n  speech: {res.speech}")
+    healing = Router(RouterConfig(), catalog=r.catalog, provider=FakeProvider(faults=["drift"]))
+    res = healing.route("Write unit tests for my Python payment module", clarify=False)
+    typer.echo(f"\n> (fake model drifts on the first try) Write unit tests for my Python payment module\n[{res.status}] "
+               f"{(res.skill or {}).get('id')}")
+    for h in res.sentinel["heals"]:
+        typer.echo(f"  healed {h['cls']} with {h['healer']['id']}: {h['strategy']}")
+    next_opts(["skillab-router chat", "skillab-router serve", "skillab-router friday-config"])
+
+
+providers_app = typer.Typer(no_args_is_help=True, help="Model providers and their locally stored credentials.")
+app.add_typer(providers_app, name="providers")
+
+
+@providers_app.command("list")
+def providers_list(as_json: bool = typer.Option(False, "--json")):
+    """Registered providers, their capabilities and whether they are configured (secrets masked)."""
+    from .providers import CredentialStore, load_providers
+
+    store = CredentialStore()
+    rows = []
+    for name, cls in sorted(load_providers().items()):
+        settings = store.describe(cls)
+        ready = all(s["source"] != "missing" for s in settings if s["required"])
+        rows.append({"name": name, "aliases": list(cls.aliases), "default_model": cls.default_model, "ready": ready,
+                     "description": cls.description, "capabilities": cls.capabilities.to_dict(), "settings": settings})
+    if as_json:
+        return out(rows, True)
+    default = store.default_provider() or "fake"
+    typer.echo(f"Default provider: {default}    Config file: {store.path}")
+    for r in rows:
+        typer.echo(f"\n{'✓' if r['ready'] else '·'} {r['name']:<11} {r['default_model']:<34} {r['description']}")
+        for s in r["settings"]:
+            typer.echo(f"    {s['setting']:<12} {s['value']:<28} ({s['source']})")
+    next_opts(["skillab-router providers set <name> api_key", "skillab-router providers test <name>[:model]"])
+
+
+@providers_app.command("show")
+def providers_show(name: str):
+    """One provider's settings, masked, with where each value comes from."""
+    from .providers import CredentialStore, get_provider_class
+
+    cls = get_provider_class(name)
+    for s in CredentialStore().describe(cls):
+        typer.echo(f"{s['setting']:<12} {s['value']:<28} {s['source']}   env: {', '.join(s['env']) or '-'}")
+
+
+@providers_app.command("set")
+def providers_set(name: str, setting: str, value: str = typer.Option(None, "--value", help="Omit to be prompted (hidden for secrets)"),
+                  use_keyring: bool = typer.Option(False, "--keyring", help="Store secrets in the OS keyring"),
+                  default: bool = typer.Option(False, "--default", help="Also make this provider the default")):
+    """Store a provider setting locally (user config file, or the OS keyring). Never in the repository."""
+    from .providers import CredentialStore, get_provider_class, mask
+
+    cls = get_provider_class(name)
+    s = next((x for x in cls.settings if x.name == setting), None)
+    if s is None:
+        raise typer.BadParameter(f"{cls.name} settings: {', '.join(x.name for x in cls.settings)}")
+    if value is None:
+        value = typer.prompt(f"{cls.name}.{setting}", hide_input=s.secret)
+    store = CredentialStore()
+    where = store.set(cls.name, setting, value, secret=s.secret, prefer_keyring=use_keyring)
+    if default:
+        store.set_default(cls.name)
+    typer.echo(f"Saved {cls.name}.{setting} = {mask(value) if s.secret else value} to {where}")
+    next_opts([f"skillab-router providers test {cls.name}", "skillab-router providers list"])
+
+
+@providers_app.command("remove")
+def providers_remove(name: str, setting: str = typer.Argument(None)):
+    """Remove stored settings for a provider (one setting, or all)."""
+    from .providers import CredentialStore, get_provider_class
+
+    cls = get_provider_class(name)
+    removed = CredentialStore().remove(cls.name, setting)
+    typer.echo(f"Removed: {', '.join(removed) or 'nothing stored'}  (environment variables and .env are left alone)")
+
+
+@providers_app.command("test")
+def providers_test(spec: str = typer.Argument("fake"), stream: bool = typer.Option(False, "--stream")):
+    """Send one tiny prompt to a provider and report the result (errors are shown with secrets masked)."""
+    import time
+
+    from .providers import ProviderError, make_provider
+
+    msgs = [{"role": "system", "content": "Reply with the single word: pong"}, {"role": "user", "content": "Request: ping"}]
+    try:
+        p = make_provider(spec)
+        t0 = time.perf_counter()
+        text = "".join(p.stream(msgs, max_tokens=16)) if stream else p.complete(msgs, max_tokens=16).text
+    except ProviderError as exc:
+        typer.echo(f"FAIL {spec}: {exc}")
+        raise typer.Exit(1) from None
+    typer.echo(f"OK {p.name}:{p.model} in {int((time.perf_counter() - t0) * 1000)} ms: {text[:120]!r}")
+
+
+@app.command()
+def version():
+    typer.echo(__version__)
+
+
+def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    app()
+
+
+if __name__ == "__main__":
+    main()

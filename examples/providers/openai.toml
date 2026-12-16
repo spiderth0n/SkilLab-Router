@@ -1,0 +1,13 @@
+# Copy the tables you need into your user config file (NOT into this repo):
+#   Linux   ~/.config/skillab-router/config.toml
+#   macOS   ~/Library/Application Support/skillab-router/config.toml
+#   Windows %APPDATA%\skillab-router\config.toml
+# or run:  skillab-router providers set openai api_key     (prompts, hidden input)
+
+[default]
+provider = "openai:gpt-4o-mini"
+
+[providers.openai]
+api_key = "your-openai-api-key-here"
+base_url = "https://api.openai.com/v1"   # any OpenAI-compatible server works, e.g. http://localhost:1234/v1
+model = "gpt-4o-mini"

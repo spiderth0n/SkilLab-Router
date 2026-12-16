@@ -1,0 +1,9 @@
+name: cold email, then a follow-up and a repeat
+provider: fake
+steps:
+  - say: Friday wants a cold email to a new sales lead
+    expect: {status: ok, skill: cold-email, tier: handy, has_options: true, speech_max_words: 70}
+  - say: make it shorter
+    expect: {status: ok, same_skill: true}
+  - say: say that again
+    expect: {status: meta}

@@ -1,0 +1,6 @@
+name: the model drifts once and the coding drift healer fixes it
+provider: "fake:drift"
+steps:
+  - say: Write unit tests for my Python payment module
+    skill: jest-unit-testing
+    expect: {status: healed, healed: drift, healer: drift-healer-coding}

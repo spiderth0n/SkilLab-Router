@@ -1,0 +1,8 @@
+# See openai.toml for where this file goes. Or: skillab-router providers set anthropic api_key
+
+[default]
+provider = "anthropic:claude-sonnet-4-5"
+
+[providers.anthropic]
+api_key = "your-anthropic-api-key-here"
+model = "claude-sonnet-4-5"

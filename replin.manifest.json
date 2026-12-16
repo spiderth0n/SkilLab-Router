@@ -1,0 +1,266 @@
+{
+  "name": "skillab-router",
+  "version": "0.1.0",
+  "description": "SkilLab-Router: route requests to 534 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "transport": "stdio",
+  "command": "skillab-router-mcp",
+  "args": [],
+  "env": {
+    "SKILLAB_ROUTER_PROVIDER": "fake"
+  },
+  "http": {
+    "url": "http://127.0.0.1:8788/mcp"
+  },
+  "tools": [
+    {
+      "name": "route_request",
+      "description": "Route a natural-language request to the best SkilLab skill, run it, check it with the Sentinel healers and return the result with a speech-ready line and next options.",
+      "parameters": [
+        {
+          "name": "request",
+          "type": "string",
+          "description": "request",
+          "required": true
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "description": "session_id",
+          "required": false
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "description": "context",
+          "required": false
+        },
+        {
+          "name": "skill",
+          "type": "string",
+          "description": "Force a skill id",
+          "required": false
+        },
+        {
+          "name": "constraints",
+          "type": "array",
+          "description": "constraints",
+          "required": false
+        },
+        {
+          "name": "inputs",
+          "type": "object",
+          "description": "inputs",
+          "required": false
+        },
+        {
+          "name": "clarify",
+          "type": "boolean",
+          "description": "Ask when two skills tie (default true)",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "friday_ask",
+      "description": "Voice-first variant of route_request for Friday: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "description": "session_id",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "resume_session",
+      "description": "Answer the router's pending question (for example which skill to use) and continue.",
+      "parameters": [
+        {
+          "name": "session_id",
+          "type": "string",
+          "description": "session_id",
+          "required": true
+        },
+        {
+          "name": "answer",
+          "type": "string",
+          "description": "answer",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "classify_intent",
+      "description": "Classify a request: intent kind, tier, confidence and the skill shortlist. Runs nothing.",
+      "parameters": [
+        {
+          "name": "request",
+          "type": "string",
+          "description": "request",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "search_skills",
+      "description": "Ranked search over the SkilLab-SKILLS catalog.",
+      "parameters": [
+        {
+          "name": "query",
+          "type": "string",
+          "description": "query",
+          "required": true
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "description": "limit",
+          "required": false
+        },
+        {
+          "name": "tier",
+          "type": "string",
+          "description": "tier",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "list_skills",
+      "description": "List skills, optionally by tier (handy, coding, architecture, sentinel) and category.",
+      "parameters": [
+        {
+          "name": "tier",
+          "type": "string",
+          "description": "tier",
+          "required": false
+        },
+        {
+          "name": "category",
+          "type": "string",
+          "description": "category",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "get_skill",
+      "description": "One skill's definition and, when available, its SKILL.md.",
+      "parameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "description": "id",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "list_healers",
+      "description": "The 13 Sentinel healers the router uses for failure recovery.",
+      "parameters": []
+    },
+    {
+      "name": "sentinel_check",
+      "description": "Check any output for drift, hallucination, format loss or context overflow and name the healer that fits.",
+      "parameters": [
+        {
+          "name": "request",
+          "type": "string",
+          "description": "request",
+          "required": true
+        },
+        {
+          "name": "output",
+          "type": "string",
+          "description": "output",
+          "required": true
+        },
+        {
+          "name": "skill_id",
+          "type": "string",
+          "description": "skill_id",
+          "required": false
+        },
+        {
+          "name": "context",
+          "type": "string",
+          "description": "context",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "heal_skill",
+      "description": "Ask the matching Sentinel healer to diagnose a skill's failure and propose a patch (proposal only, never applied).",
+      "parameters": [
+        {
+          "name": "skill_id",
+          "type": "string",
+          "description": "skill_id",
+          "required": true
+        },
+        {
+          "name": "failure",
+          "type": "string",
+          "description": "failure",
+          "required": true
+        },
+        {
+          "name": "results_path",
+          "type": "string",
+          "description": "results_path",
+          "required": false
+        },
+        {
+          "name": "failure_class",
+          "type": "string",
+          "description": "failure_class",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "sentinel_queue",
+      "description": "Unclassified failures clustered by the self-expanding healer for review.",
+      "parameters": [
+        {
+          "name": "min_size",
+          "type": "integer",
+          "description": "min_size",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "speak",
+      "description": "Turn Markdown into one short, speech-ready paragraph.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "max_words",
+          "type": "integer",
+          "description": "max_words",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "router_info",
+      "description": "Version, engine, provider and catalog counts.",
+      "parameters": []
+    }
+  ]
+}

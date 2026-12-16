@@ -1,0 +1,12 @@
+# See openai.toml for where this file goes.
+# Or: skillab-router providers set cloudflare account_id   and   skillab-router providers set cloudflare api_token
+# The token needs the "Workers AI: Read" permission.
+
+[default]
+provider = "cloudflare:@cf/meta/llama-3.1-8b-instruct"
+
+[providers.cloudflare]
+account_id = "your-cloudflare-account-id"
+api_token = "your-workers-ai-api-token"
+mode = "native"          # native: POST /accounts/{account_id}/ai/run/{model}; openai: /accounts/{account_id}/ai/v1/chat/completions
+model = "@cf/meta/llama-3.1-8b-instruct"

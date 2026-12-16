@@ -1,0 +1,107 @@
+# Model providers
+
+The router talks to models through one interface, `skillab_router.providers.ModelProvider`:
+
+~~~python
+class ModelProvider(ABC):
+    name: str                    # "openai" -> spec "openai:<model>"
+    aliases: tuple[str, ...]     # ("gpt", "chatgpt", ...)
+    default_model: str
+    settings: tuple[Setting, ...]    # what it needs, which env vars hold it, which are secret
+    capabilities: Capabilities       # streaming, json_mode, offline, requires_key, local, max_context
+
+    def complete(self, messages, max_tokens=1200, json_mode=False) -> Completion: ...   # required
+    def stream(self, messages, max_tokens=1200) -> Iterator[str]: ...                   # optional (default: one chunk)
+    def chat(...)  # alias of complete
+~~~
+
+## Built-in adapters (one file each in `src/skillab_router/providers/`)
+
+| File | Spec | Settings (env var) | Streaming |
+|---|---|---|---|
+| `fake.py` | `fake`, `fake:drift`, `fake:format_loss!` | none | yes |
+| `openai.py` | `openai:<model>`, `openai:<model>@<base_url>` | api_key (OPENAI_API_KEY), base_url (OPENAI_BASE_URL) | SSE |
+| `openai.py` | `xai:<model>` | api_key (XAI_API_KEY) | SSE |
+| `openai.py` | `friday:<model>` | api_key (FRIDAY_API_KEY), base_url (FRIDAY_URL) | SSE |
+| `anthropic.py` | `anthropic:<model>` | api_key (ANTHROPIC_API_KEY) | SSE |
+| `ollama.py` | `ollama:<model>` | host (OLLAMA_HOST) | NDJSON |
+| `cloudflare.py` | `cloudflare:@cf/meta/llama-3.1-8b-instruct` | account_id (CLOUDFLARE_ACCOUNT_ID), api_token (CLOUDFLARE_API_TOKEN), mode (CLOUDFLARE_AI_MODE: native or openai) | SSE |
+
+Cloudflare Workers AI uses `POST {base}/accounts/{account_id}/ai/run/{model}` by default (reply `result.response`). With
+`mode = "openai"` it uses the OpenAI-compatible `/accounts/{account_id}/ai/v1/chat/completions` instead.
+
+## Choosing a provider
+
+The first of these wins: `--provider` on the CLI or `RouterConfig(provider=...)`, then `SKILLAB_ROUTER_PROVIDER` (environment
+or `.env`), then `[default] provider` in the user config file, then `fake`.
+
+## Keys stay local
+
+Each setting is looked up in this order:
+
+1. explicit arguments
+2. environment variables
+3. `.env` in the current directory (or `SKILLAB_ROUTER_ENV_FILE`), which is gitignored
+4. the OS keyring, if `pip install "skillab-router[keyring]"` (service `skillab-router`, entry `<provider>.<setting>`)
+5. the user config file, outside the repo, created with mode 600:
+   - Linux: `~/.config/skillab-router/config.toml` (or `$XDG_CONFIG_HOME`)
+   - macOS: `~/Library/Application Support/skillab-router/config.toml`
+   - Windows: `%APPDATA%\skillab-router\config.toml`
+   - anywhere: `SKILLAB_ROUTER_CONFIG=/path/config.toml`
+
+~~~bash
+skillab-router providers set anthropic api_key            # hidden prompt; saved to the user config file
+skillab-router providers set openai api_key --keyring     # or the OS keyring
+skillab-router providers set cloudflare account_id --value <id> --default
+skillab-router providers list                              # every provider, masked values and where each comes from
+skillab-router providers test anthropic:claude-sonnet-4-5  # one tiny real call
+skillab-router providers remove anthropic                  # forget stored values (env and .env untouched)
+~~~
+
+Keys are never logged. Provider errors and `repr()` mask them (`sk-…abcd`). `tools/secret_scan.py` runs in CI and in the tests
+and fails on anything that looks like a real credential. Examples with placeholders only are in
+`examples/providers/*.toml` and `.env.example`.
+
+## Add a provider in one file
+
+Copy `src/skillab_router/providers/_template.py` to `providers/<name>.py`, then edit the class:
+
+~~~python
+from .base import Capabilities, Completion, ModelProvider, Setting, register_provider
+
+@register_provider
+class MistralProvider(ModelProvider):
+    name = "mistral"
+    default_model = "mistral-small-latest"
+    description = "Mistral's chat API."
+    settings = (Setting("api_key", ("MISTRAL_API_KEY",), secret=True, required=True),
+                Setting("base_url", ("MISTRAL_BASE_URL",), default="https://api.mistral.ai/v1"))
+    capabilities = Capabilities(streaming=False, json_mode=True)
+
+    def complete(self, messages, max_tokens=1200, json_mode=False) -> Completion:
+        data = self.post_json(f"{self.config['base_url']}/chat/completions",
+                              {"Authorization": f"Bearer {self.config['api_key']}"},
+                              {"model": self.model, "messages": messages, "max_tokens": max_tokens})
+        return Completion(text=data["choices"][0]["message"]["content"], model=self.model)
+~~~
+
+That's all. Every module in the package (except files starting with `_`) is imported on startup, so `mistral:<model>`
+works in the library, the CLI, the API and the MCP server, and `providers set mistral api_key` stores its key.
+`self.post_json` and `self.stream_lines` use httpx and mask secrets in errors. Tests can pass
+`transport=httpx.MockTransport(...)`, as `tests/test_providers.py` does.
+
+A separate package can register providers without touching this repo through an entry point:
+
+~~~toml
+[project.entry-points."skillab_router.providers"]
+mistral = "my_package.mistral:MistralProvider"
+~~~
+
+## Testing
+
+- **Default CI:** every adapter's request and response shape, streaming, errors and masking are tested offline with
+  `httpx.MockTransport`. The router itself runs on the fake provider. **No real provider is called in default CI.**
+- **Live tests:** `tests/integration/test_live_providers.py`, marked `integration` plus `openai`, `anthropic`, `ollama` or
+  `cloudflare`. They're excluded by default (`addopts = -m 'not integration'`) and each one skips itself unless its credentials,
+  or a running Ollama, are present. Run them with `pytest -m integration` or `make integration`, or from the manual
+  **Live providers (opt-in)** workflow, which uses repository secrets if they're set and isn't a required check.

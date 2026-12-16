@@ -1,0 +1,194 @@
+"""HTTP API (FastAPI, OpenAPI at /docs and /openapi.json), the MCP-over-HTTP endpoint and the PWA.
+
+    skillab-router serve --host 127.0.0.1 --port 8788
+Set SKILLAB_ROUTER_TOKEN to require "Authorization: Bearer <token>" on /v1/* and /mcp.
+"""
+
+from __future__ import annotations
+
+import os
+from importlib import resources
+from typing import Any
+
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, Field
+
+from . import __version__
+from .catalog import CatalogError
+from .graph import GraphError
+
+
+class RouteBody(BaseModel):
+    request: str = Field(..., min_length=1, description="What the user wants, in their own words.")
+    session_id: str | None = None
+    context: str = ""
+    constraints: list[str] = []
+    inputs: dict[str, Any] = {}
+    skill: str | None = Field(None, description="Force a skill id instead of classifying.")
+    clarify: bool = True
+
+
+class ResumeBody(BaseModel):
+    answer: str
+
+
+class ClassifyBody(BaseModel):
+    request: str
+
+
+class CheckBody(BaseModel):
+    request: str
+    output: str
+    skill_id: str | None = None
+    context: str = ""
+
+
+class HealBody(BaseModel):
+    skill_id: str
+    failure: str
+    results_path: str | None = None
+    failure_class: str | None = None
+
+
+class SpeechBody(BaseModel):
+    text: str
+    max_words: int = 40
+
+
+class FridayBody(BaseModel):
+    text: str
+    session_id: str | None = None
+    context: str = ""
+
+
+def create_app(router: Any = None, token: str | None = None) -> FastAPI:
+    from .friday import FridayAdapter
+    from .mcp_server import Server
+    from .speech import to_speech
+
+    if router is None:
+        from .config import RouterConfig
+        from .router import Router
+
+        router = Router(RouterConfig.from_env())
+    token = token if token is not None else os.environ.get("SKILLAB_ROUTER_TOKEN") or None
+    mcp = Server(router)
+    app = FastAPI(title="SkilLab-Router", version=__version__,
+                  description="SPEEK's nervous system: classify a request, pick a SkilLab skill, run it, heal failures, "
+                              "and answer with speech-ready text and next options.")
+    app.state.router = router
+
+    def auth(request: Request) -> None:
+        if token and request.headers.get("authorization", "") != f"Bearer {token}":
+            raise HTTPException(status_code=401, detail="missing or wrong bearer token")
+
+    web = resources.files("skillab_router").joinpath("web")
+
+    @app.get("/", include_in_schema=False)
+    def root():
+        return RedirectResponse("/app/")
+
+    @app.get("/app/", include_in_schema=False)
+    def index():
+        return FileResponse(str(web.joinpath("index.html")))
+
+    @app.get("/app/{name}", include_in_schema=False)
+    def static(name: str):
+        f = web.joinpath(name)
+        if "/" in name or ".." in name or not f.is_file():
+            raise HTTPException(404)
+        return FileResponse(str(f))
+
+    @app.get("/healthz", tags=["meta"])
+    def healthz():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/v1/info", tags=["meta"], dependencies=[Depends(auth)])
+    def info():
+        return {**router.info(), "next_options": ["POST /v1/route with a request", "GET /v1/skills?q=..."]}
+
+    @app.post("/v1/route", tags=["route"], dependencies=[Depends(auth)])
+    def route(body: RouteBody):
+        try:
+            return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify).to_dict()
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/v1/sessions/{session_id}/resume", tags=["route"], dependencies=[Depends(auth)])
+    def resume(session_id: str, body: ResumeBody):
+        try:
+            return router.resume(session_id, body.answer).to_dict()
+        except GraphError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/v1/sessions/{session_id}", tags=["route"], dependencies=[Depends(auth)])
+    def session(session_id: str):
+        s = router.sessions.get(session_id)
+        return {"id": s.id, "turns": s.turns, "pending": router.pending(session_id)}
+
+    @app.post("/v1/classify", tags=["route"], dependencies=[Depends(auth)])
+    def classify(body: ClassifyBody):
+        return {**router.classify(body.request).to_dict(), "next_options": ["POST /v1/route to run it"]}
+
+    @app.get("/v1/skills", tags=["catalog"], dependencies=[Depends(auth)])
+    def skills(q: str | None = None, tier: str | None = None, category: str | None = None, limit: int = 20):
+        if q:
+            rows = router.search(q, limit, tier)
+        else:
+            rows = [s.brief() for s in router.catalog.list(tier, category)][:limit]
+        return {"count": len(rows), "skills": rows, "next_options": ["GET /v1/skills/{id}", "POST /v1/route with skill=<id>"]}
+
+    @app.get("/v1/skills/{skill_id}", tags=["catalog"], dependencies=[Depends(auth)])
+    def skill(skill_id: str):
+        try:
+            return router.get_skill(skill_id)
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/v1/healers", tags=["sentinel"], dependencies=[Depends(auth)])
+    def healers():
+        return {"healers": [s.brief() for s in router.catalog.healers()]}
+
+    @app.post("/v1/sentinel/check", tags=["sentinel"], dependencies=[Depends(auth)])
+    def check(body: CheckBody):
+        return router.check_output(body.request, body.output, body.skill_id, body.context)
+
+    @app.post("/v1/sentinel/heal", tags=["sentinel"], dependencies=[Depends(auth)])
+    def heal(body: HealBody):
+        try:
+            return router.heal(body.skill_id, body.failure, body.results_path, body.failure_class).to_dict()
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/v1/sentinel/queue", tags=["sentinel"], dependencies=[Depends(auth)])
+    def queue(min_size: int = 2):
+        return {"clusters": router.sentinel.queue.clusters(min_size), "total": len(router.sentinel.queue.items)}
+
+    @app.post("/v1/speech", tags=["friday"], dependencies=[Depends(auth)])
+    def speech(body: SpeechBody):
+        return {"speech": to_speech(body.text, body.max_words)}
+
+    @app.post("/v1/friday", tags=["friday"], dependencies=[Depends(auth)])
+    def friday(body: FridayBody):
+        return FridayAdapter(router).handle(body.text, body.session_id, body.context).to_dict()
+
+    @app.post("/mcp", tags=["mcp"], dependencies=[Depends(auth)])
+    async def mcp_http(request: Request):
+        try:
+            msg = await request.json()
+        except Exception:  # noqa: BLE001
+            return JSONResponse({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400)
+        if isinstance(msg, list):
+            replies = [r for r in (mcp.handle(m) for m in msg) if r is not None]
+            return JSONResponse(replies) if replies else Response(status_code=202)
+        reply = mcp.handle(msg)
+        return JSONResponse(reply) if reply is not None else Response(status_code=202)
+
+    return app
+
+
+def run(host: str = "127.0.0.1", port: int = 8788) -> None:  # pragma: no cover - starts a server
+    import uvicorn
+
+    uvicorn.run(create_app(), host=host, port=port)
