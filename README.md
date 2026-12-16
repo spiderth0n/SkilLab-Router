@@ -263,6 +263,14 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 - **Install:** `pip install "skillab-router[firecracker]"`. Without it, a sandboxed call fails with a clear error. It never silently runs unsandboxed.
 - **Tests:** they use the in-process `fake` runtime (`skillab_router.runtimes`), so they need no KVM.
 
+### Firebox runtime (optional, independent)
+
+`runtime: firebox` runs a skill call through [SkilLab-Firebox](https://github.com/spiderth0n/SkilLab-Firebox), SkilLab's pyro-based VM sandbox module. It's a separate option from `firecracker`, and either can be installed without the other. Each call gets its own microVM through pyro's Python SDK. MalSkill scans the skill inside the guest, and a malicious verdict stops the call before the model is reached. The provider key stays on the host behind a secret proxy, and the VM is destroyed when the call ends, also on error.
+
+- **Opt in:** `runtime: firebox` in `skill.yaml`, `skillab-router route --runtime firebox "..."`, or `"runtime": "firebox"` in the API or MCP call.
+- **Install:** `pip install "skillab-router[firebox]"`, then point it at a pyro-server with `FIREBOX_PYRO_URL` and `FIREBOX_PYRO_API_KEY`. Without the package, a `firebox` call fails with a clear error and never runs unsandboxed.
+- **Code:** the adapter is `skillab_router/firebox_runtime.py`, with tests in `tests/test_firebox_runtime.py`. They use a fake backend, so they need no KVM.
+
 ## Catalog sources
 
 | `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |
