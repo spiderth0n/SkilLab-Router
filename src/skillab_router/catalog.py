@@ -60,6 +60,7 @@ class Skill:
     required_inputs: list[str] = field(default_factory=list)
     output_required: list[str] = field(default_factory=list)
     failure_modes: list[str] = field(default_factory=list)
+    runtime: str = ""  # opt-in sandbox: "firecracker" (skill.yaml "runtime: firecracker" or "sandbox: true")
 
     @classmethod
     def from_manifest(cls, d: dict[str, Any]) -> Skill:
@@ -92,6 +93,7 @@ class Skill:
             required_inputs=list(ins.get("required") or []),
             output_required=list(outs.get("required") or []),
             failure_modes=[f.get("id", "") if isinstance(f, dict) else str(f) for f in d.get("failure_modes") or []],
+            runtime=str(d.get("runtime") or ("firecracker" if d.get("sandbox") is True else "")),
         )
 
     def to_dict(self) -> dict[str, Any]:

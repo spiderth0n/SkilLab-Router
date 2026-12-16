@@ -10,6 +10,7 @@ from typing import Any
 
 from .catalog import Catalog, Skill
 from .providers import Provider, ProviderError
+from .runtimes import provider_for
 from .textutil import estimate_tokens
 
 OUTPUT_CONTRACT = (
@@ -36,6 +37,7 @@ class PreparedCall:
     max_tokens: int = 1200
     json_mode: bool = True
     repairs: list[str] = field(default_factory=list)
+    runtime: str = ""  # "" runs in-process; "firecracker"/"fake" run through skillab_router.runtimes
 
     @property
     def prompt_tokens(self) -> int:
@@ -50,7 +52,7 @@ class PreparedCall:
     def to_dict(self) -> dict[str, Any]:
         return {"skill_id": self.skill_id, "system": self.system, "user": self.user, "request": self.request,
                 "context": self.context, "constraints": self.constraints, "max_tokens": self.max_tokens,
-                "json_mode": self.json_mode, "repairs": self.repairs}
+                "json_mode": self.json_mode, "repairs": self.repairs, "runtime": self.runtime}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> PreparedCall:
@@ -66,6 +68,7 @@ class Attempt:
     error: str = ""
     elapsed_ms: int = 0
     model: str = ""
+    sandbox: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -133,14 +136,16 @@ class SkillExecutor:
         system = (f"You are a SkilLab skill running inside SkilLab-Router (SPEEK). Skill: {skill.id} "
                   f"({skill.tier}/{skill.category}, licence {skill.license or 'see source'}).\n\n"
                   f"--- SKILL.md ---\n{instructions}\n--- end SKILL.md ---\n\nSuggested next options:\n{opts}\n\n{OUTPUT_CONTRACT}")
-        return PreparedCall(skill.id, system, user, request, full_context, constraints)
+        return PreparedCall(skill.id, system, user, request, full_context, constraints, runtime=skill.runtime)
 
     def execute(self, call: PreparedCall) -> Attempt:
         t0 = time.perf_counter()
         att = Attempt(model=getattr(self.provider, "model", ""))
         try:
-            comp = self.provider.complete(call.messages(), max_tokens=call.max_tokens, json_mode=call.json_mode)
+            provider = provider_for(self.provider, call.runtime)
+            comp = provider.complete(call.messages(), max_tokens=call.max_tokens, json_mode=call.json_mode)
             att.raw, att.finish_reason = comp.text or "", comp.finish_reason or "stop"
+            att.sandbox = (comp.usage or {}).get("sandbox") if call.runtime else None
         except ProviderError as exc:
             att.error = str(exc)
         except Exception as exc:  # noqa: BLE001 - any provider bug is a failure for the Sentinel to classify

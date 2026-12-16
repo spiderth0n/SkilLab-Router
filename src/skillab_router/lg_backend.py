@@ -18,6 +18,7 @@ class RouterState(TypedDict, total=False):
     inputs: dict
     skill_hint: Any
     clarify: bool
+    runtime: Any
     history: str
     last_skill: Any
     last_response: str

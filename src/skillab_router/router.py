@@ -49,6 +49,7 @@ class RouteResult:
     engine: str = "builtin"
     provider: dict[str, Any] = field(default_factory=dict)
     version: str = __version__
+    sandbox: dict[str, Any] | None = None  # set when the skill call ran in a runtime (e.g. a Firecracker microVM)
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -272,7 +273,8 @@ class Router:
         return self._suggestion_reply(session_id, text, f"Picked: {chosen}\n\nPlease type what you want next.", options, "prompt")
 
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
-              inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True) -> RouteResult:
+              inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
+              runtime: str | None = None) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
             if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
@@ -297,7 +299,7 @@ class Router:
             if acted is not None:
                 return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
-                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify}
+                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def resume(self, session_id: str, answer: str) -> RouteResult:
@@ -499,6 +501,8 @@ class Router:
     def node_prepare(self, s: dict[str, Any]) -> dict[str, Any]:
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
         call = self.executor.prepare(skill, s["request"], s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
+        if s.get("runtime"):
+            call.runtime = s["runtime"]
         heals, dets = [], []
         if self.config.sentinel:
             det = self.sentinel.preflight(call, skill.tier if skill else None)
@@ -588,7 +592,8 @@ class Router:
             candidates=cands[:3], output=output,
             sentinel={"enabled": self.config.sentinel, "attempts": s.get("attempts", 0), "detections": s.get("detections_all", []),
                       "heals": s.get("heals", []), "unresolved": s.get("detections", [])},
-            notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe())
+            notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe(),
+            sandbox=(s.get("attempt") or {}).get("sandbox"))
         return result.to_dict()
 
     def _finish(self, state: dict[str, Any]) -> RouteResult:

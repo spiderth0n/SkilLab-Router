@@ -33,6 +33,7 @@ ecosystem = [
   "skillab-hub @ git+https://github.com/spiderth0n/SkilLab-hub",
   "skillab-test @ git+https://github.com/spiderth0n/SkilLab-test",
 ]
+firecracker = ["skillab-firecracker @ git+https://github.com/spiderth0n/SkilLab-Firecracker"]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.urls]

@@ -254,6 +254,15 @@ adapter's request and response shape, streaming, error handling and key masking 
 (`pytest -m integration`, with `openai`/`anthropic`/`ollama`/`cloudflare`/`xai`/`gemini`/`emergent` markers) skip themselves without credentials. They run
 only from the manual **Live providers (opt-in)** workflow, which isn't a required check.
 
+## Sandboxed execution (optional)
+
+A skill call can run inside a throwaway Firecracker microVM with its own kernel, deny-by-default egress and host-side secret injection. It uses [SkilLab-Firecracker](https://github.com/spiderth0n/SkilLab-Firecracker) and needs Linux with `/dev/kvm`. The default is unchanged: calls run in-process.
+
+- **Opt in per skill:** add `runtime: firecracker` (or `sandbox: true`) to the skill's `skill.yaml` or manifest entry.
+- **Opt in per request:** `skillab-router route --sandbox "..."` (or `--runtime firecracker`), `"runtime": "firecracker"` in `POST /v1/route` or the `route_request` MCP tool, or `Router.route(..., runtime="firecracker")`.
+- **Install:** `pip install "skillab-router[firecracker]"`. Without it, a sandboxed call fails with a clear error. It never silently runs unsandboxed.
+- **Tests:** they use the in-process `fake` runtime (`skillab_router.runtimes`), so they need no KVM.
+
 ## Catalog sources
 
 | `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |

@@ -69,9 +69,12 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           session: str = typer.Option(None, "--session", "-s"), context: str = typer.Option("", "--context", "-c"),
           skill: str = typer.Option(None, "--skill", help="Force a skill id"),
           no_clarify: bool = typer.Option(False, "--no-clarify", help="Never stop to ask which skill"),
-          as_json: bool = typer.Option(False, "--json"), speech: bool = typer.Option(False, "--speech", help="Print only the speech line")):
+          as_json: bool = typer.Option(False, "--json"), speech: bool = typer.Option(False, "--speech", help="Print only the speech line"),
+          sandbox: bool = typer.Option(False, "--sandbox", help="Run the skill call in a Firecracker microVM (same as --runtime firecracker)"),
+          runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker or fake")):
     """Classify, select, run and check one request."""
-    res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify)
+    res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
+                         runtime=runtime or ("firecracker" if sandbox else None))
     _show(res, as_json, speech)
 
 

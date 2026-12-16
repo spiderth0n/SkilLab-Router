@@ -27,7 +27,8 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "route_request", "description": "Route a natural-language request to the best SkilLab skill, run it, check it with the Sentinel healers and return the result with a speech-ready line and next options.",
      "inputSchema": _obj({"request": S, "session_id": S, "context": S, "skill": {**S, "description": "Force a skill id"},
                           "constraints": {"type": "array", "items": S}, "inputs": {"type": "object"},
-                          "clarify": {"type": "boolean", "description": "Ask when two skills tie (default true)"}}, ["request"])},
+                          "clarify": {"type": "boolean", "description": "Ask when two skills tie (default true)"},
+                          "runtime": {**S, "description": "Sandbox the skill call: firecracker (Linux+KVM) or fake"}}, ["request"])},
     {"name": "friday_ask", "description": "Voice-first variant of route_request for Friday: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
      "inputSchema": _obj({"text": S, "session_id": S}, ["text"])},
     {"name": "resume_session", "description": "Answer the router's pending question (for example which skill to use) and continue.",
@@ -69,7 +70,7 @@ class Server:
         r = self.router
         if name == "route_request":
             return r.route(a["request"], a.get("session_id"), a.get("context", ""), a.get("constraints"), a.get("inputs"),
-                           a.get("skill"), a.get("clarify", True)).to_dict()
+                           a.get("skill"), a.get("clarify", True), a.get("runtime")).to_dict()
         if name == "friday_ask":
             from .friday import FridayAdapter
 

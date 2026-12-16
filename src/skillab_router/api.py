@@ -27,6 +27,7 @@ class RouteBody(BaseModel):
     inputs: dict[str, Any] = {}
     skill: str | None = Field(None, description="Force a skill id instead of classifying.")
     clarify: bool = True
+    runtime: str | None = Field(None, description="Run the skill call in a sandbox: firecracker (or fake). Default: the skill's own setting.")
 
 
 class ResumeBody(BaseModel):
@@ -111,7 +112,8 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     @app.post("/v1/route", tags=["route"], dependencies=[Depends(auth)])
     def route(body: RouteBody):
         try:
-            return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify).to_dict()
+            return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
+                                body.runtime).to_dict()
         except CatalogError as exc:
             raise HTTPException(404, str(exc)) from exc
 
