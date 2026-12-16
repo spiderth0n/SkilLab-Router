@@ -85,3 +85,30 @@ def test_llm_classifier_falls_back(catalog):
 
     it = LLMClassifier(KeywordClassifier(catalog), Broken()).classify("write unit tests for my react component")
     assert it.classifier == "keyword" and "failed" in it.reason
+
+
+@pytest.mark.parametrize("text", [
+    "Design a multi-tenant SaaS with event sourcing",
+    "Design a REST API with event sourcing",
+    "Design a scalable microservices architecture with high availability",
+    "Write an ADR comparing CQRS and CRUD for our system",
+    "Create a solution architecture for a high-availability payment system",
+    "Plan the data architecture for our analytics platform",
+])
+def test_architecture_requests_pick_architecture_tier(catalog, text):
+    it = KeywordClassifier(catalog).classify(text)
+    assert it.kind == "skill" and it.candidates[0].skill.tier == "architecture", it.to_dict()
+    assert not it.ambiguous, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Review this Python PR for bugs", "pr-review-expert"),
+    ("Write a cold email to a new sales lead", "cold-email"),
+    ("Plan my meals for the week", "meal-planning"),
+    ("A skill keeps failing, heal it", "self-expanding-healer"),
+    ("Design a REST API for a todo app", "api-design-reviewer"),
+    ("Write a Python function to parse event sourcing logs", "snowflake-development"),
+])
+def test_non_architecture_requests_keep_their_picks(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()

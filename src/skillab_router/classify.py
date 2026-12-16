@@ -49,6 +49,32 @@ TIER_CUES: dict[str, tuple[set[str], list[str]]] = {
 }
 
 
+# Strong architecture-intent signals (compared on stemmed tokens, so multi-word phrases are stemmed too).
+ARCHITECTURE_SIGNALS: tuple[set[str], list[set[str]]] = (
+    token_set("architecture architect architectural multi-tenant cqrs microservice microservices scalability scalable adr"),
+    [token_set(p) for p in ("event sourcing", "event sourced", "system design", "high availability", "solution design",
+                            "reference architecture", "trade-off", "trade-offs", "tradeoffs")],
+)
+# Implementation words: with these and no design/architect verb, an architecture term is about code, not design.
+IMPLEMENTATION_WORDS = token_set("function bug debug fix refactor unittest pytest implement parse compile lint stacktrace "
+                                 "exception regex snippet")
+DESIGN_WORDS = token_set("design architect architecture architectural redesign")
+ARCHITECTURE_BOOST = 3.0
+
+
+def architecture_intent(text: str, cues: dict[str, int]) -> bool:
+    """True when the request asks for system/solution design, so architecture-tier skills should be preferred."""
+    if cues.get("sentinel", 0) > 0:
+        return False
+    toks = token_set(text)
+    words, phrases = ARCHITECTURE_SIGNALS
+    if not (toks & words or any(ph <= toks for ph in phrases)):
+        return False
+    if toks & IMPLEMENTATION_WORDS and not toks & DESIGN_WORDS:
+        return False
+    return True
+
+
 @dataclass
 class Intent:
     kind: str  # "skill", "meta", "none"
@@ -104,11 +130,20 @@ class KeywordClassifier:
     def rank(self, text: str, cues: dict[str, int]) -> list[Hit]:
         include_sentinel = self.allow_sentinel and cues.get("sentinel", 0) > 0
         hits = self.catalog.search(text, limit=40, include_sentinel=include_sentinel)
+        arch = architecture_intent(text, cues)
+        if arch:
+            # Architecture skills can score low on lexical overlap (e.g. "event sourcing" rarely appears in their
+            # text), so pull the best architecture-tier matches in and boost the tier.
+            seen = {h.skill.id for h in hits}
+            hits += [h for h in self.catalog.search(text, limit=10, tier="architecture") if h.skill.id not in seen]
         for h in hits:
             bonus = cues.get(h.skill.tier, 0)
             if bonus:
                 h.score *= 1 + 0.15 * min(bonus, 4)
                 h.matched.append(f"tier:{h.skill.tier}")
+            if arch and h.skill.tier == "architecture":
+                h.score *= ARCHITECTURE_BOOST
+                h.matched.append("intent:architecture")
         hits.sort(key=lambda h: (-h.score, h.skill.id))
         return hits[: self.shortlist]
 
