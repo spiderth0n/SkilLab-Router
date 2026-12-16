@@ -34,6 +34,10 @@ ecosystem = [
   "skillab-test @ git+https://github.com/spiderth0n/SkilLab-test",
 ]
 firecracker = ["skillab-firecracker @ git+https://github.com/spiderth0n/SkilLab-Firecracker"]
+firebox = [
+  "pyrovm-sdk @ git+https://github.com/spiderth0n/SkilLab-Firebox#subdirectory=sdk/python",
+  "skillab-firebox @ git+https://github.com/spiderth0n/SkilLab-Firebox#subdirectory=skillab",
+]
 dev = ["pytest>=8", "ruff>=0.5"]
 
 [project.urls]

@@ -5,7 +5,8 @@ By default a skill call runs in-process on the configured provider (unchanged be
 (route(..., runtime="firecracker"), CLI --sandbox/--runtime, API/MCP "runtime"). The call then goes through a
 SandboxedProvider that hands it to the runtime, e.g. SkilLab-Firecracker's throwaway microVM.
 
-Runtimes: "firecracker" (pip install "skillab-router[firecracker]", Linux + /dev/kvm) and "fake" (in-process, for tests).
+Runtimes: "firecracker" (pip install "skillab-router[firecracker]", Linux + /dev/kvm), "firebox" (SkilLab-Firebox, see
+firebox_runtime.py) and "fake" (in-process, for tests).
 """
 
 from __future__ import annotations
@@ -42,7 +43,12 @@ def _firecracker() -> Any:
     return FirecrackerRuntime()
 
 
-_FACTORIES: dict[str, Callable[[], Any]] = {"fake": FakeRuntime, "firecracker": _firecracker}
+def _firebox() -> Any:
+    from .firebox_runtime import make_firebox_runtime  # SkilLab-Firebox (pyro); independent of "firecracker"
+    return make_firebox_runtime()
+
+
+_FACTORIES: dict[str, Callable[[], Any]] = {"fake": FakeRuntime, "firecracker": _firecracker, "firebox": _firebox}
 _INSTANCES: dict[str, Any] = {}
 
 
