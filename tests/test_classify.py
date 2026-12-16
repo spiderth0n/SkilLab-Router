@@ -112,3 +112,35 @@ def test_architecture_requests_pick_architecture_tier(catalog, text):
 def test_non_architecture_requests_keep_their_picks(catalog, text, skill):
     it = KeywordClassifier(catalog).classify(text)
     assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Make this function async", "python-engineering"),
+    ("Make it more Pythonic", "python-engineering"),
+    ("Add type hints to this Python function", "python-engineering"),
+    ("Refactor this Python function to be async and add type hints", "python-engineering"),
+    ("Refactor this Python module to use dependency injection", "python-engineering"),
+    ("Review this pull request: it adds a retry loop to the payment client", "pr-review-expert"),
+    ("Review this pull request", "pr-review-expert"),
+    ("Write an email marketing campaign for Black Friday", "email-sequence"),
+    ("Check data quality in our warehouse tables before loading", "data-quality-auditor"),
+    ("Add data quality checks to our Airflow pipeline", "data-quality-auditor"),
+])
+def test_business_eval_routing_misses(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+    assert not it.ambiguous, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Refactor this JavaScript function to be async", "javascript-pro"),
+    ("Write a pull request description for my diff", "pull-request-writer"),
+    ("review my REST API pull request", "api-design-reviewer"),
+    ("Check the email deliverability of our marketing campaign", "email-deliverability-engineer"),
+    ("Design the data architecture for data quality", "data-architecture"),
+    ("Refactor this Django view", "django-engineering"),
+    ("Write a FastAPI endpoint with dependency injection", "fastapi-developer"),
+])
+def test_intent_preferences_leave_neighbours_alone(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()

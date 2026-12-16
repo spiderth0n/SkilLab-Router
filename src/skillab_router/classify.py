@@ -75,6 +75,91 @@ def architecture_intent(text: str, cues: dict[str, int]) -> bool:
     return True
 
 
+# Task intents the lexical score gets wrong because a specialist skill happens to share a generic word
+# ("python" in blender-python-addons, "pull request" in pull-request-writer, "email" in
+# email-deliverability-engineer). When a rule matches, its skill is lifted to the top of the ranking.
+# Each rule: (skill id, label, matcher). Matchers work on stemmed tokens.
+OTHER_LANGUAGES = token_set(
+    "javascript typescript java kotlin rust golang ruby php swift csharp c c++ scala elixir haskell dart lua "
+    "powershell bash sql r matlab blender cuda fastapi django flask pyspark airflow pytorch tensorflow pandas")
+PYTHON_TASK_WORDS = token_set("refactor refactoring pythonic async asyncio await typing hint hints annotation annotations "
+                              "idiomatic injection docstring docstrings")
+PYTHON_TASK_PHRASES = [token_set(p) for p in ("type hint", "type hints", "type annotations", "dependency injection")]
+PY_FRAMEWORKS = token_set("blender cuda fastapi django flask pyspark airflow pytorch tensorflow pandas snowflake")
+REVIEW_VERBS = token_set("review reviews reviewing reviewed check audit look")
+WRITE_VERBS = token_set("write writes writing draft drafting create compose generate describe description summary")
+PR_WORDS = token_set("pr pull merge")
+PR_DOMAIN_WORDS = token_set("api security vulnerability vulnerabilities performance accessibility")
+DELIVERY_WORDS = token_set("deliverability deliverable spf dkim dmarc bounce bounces inbox spam authentication smtp "
+                           "sender reputation warmup transactional")
+DATA_QUALITY_WORDS = token_set("check checks checking validate validates validation validating audit audit quality "
+                               "clean cleaning cleanse profile profiling test tests verify verification")
+
+
+def _has_phrase(toks: set[str], phrases: list[set[str]]) -> bool:
+    return any(ph <= toks for ph in phrases)
+
+
+def python_task_intent(text: str) -> bool:
+    """General Python code work (refactor, async, type hints, idioms) with no framework or other language named."""
+    toks = token_set(text)
+    if "pythonic" in toks:
+        return not toks & (OTHER_LANGUAGES - {"python"})
+    task = bool(toks & PYTHON_TASK_WORDS) or _has_phrase(toks, PYTHON_TASK_PHRASES)
+    if not task:
+        return False
+    if "python" in toks:
+        return not toks & PY_FRAMEWORKS
+    # "Make this function async": no language named, a code noun present.
+    return bool(toks & {"async", "asyncio"}) and bool(toks & {"function", "method", "code", "class"}) \
+        and not toks & OTHER_LANGUAGES
+
+
+def pr_review_intent(text: str) -> bool:
+    """Asks to review a pull request (not to write its description, and not a domain-specific review)."""
+    toks = token_set(text)
+    pr = bool(toks & PR_WORDS) or _has_phrase(toks, [token_set("pull request"), token_set("merge request")])
+    if not pr or not toks & REVIEW_VERBS:
+        return False
+    if toks & WRITE_VERBS and "description" in toks:
+        return False
+    return not toks & PR_DOMAIN_WORDS
+
+
+def email_campaign_intent(text: str) -> bool:
+    """An email marketing campaign or email marketing content, not a deliverability/infrastructure question."""
+    toks = token_set(text)
+    if "email" not in toks or not toks & token_set("marketing campaign campaigns newsletter promotional promo"):
+        return False
+    return not toks & DELIVERY_WORDS
+
+
+def data_quality_intent(text: str, cues: dict[str, int]) -> bool:
+    """Data quality checks/validation on data, tables or pipelines (not designing a data architecture)."""
+    toks = token_set(text)
+    if not _has_phrase(toks, [token_set("data quality")]):
+        return False
+    if architecture_intent(text, cues) or toks & token_set("architecture architect design"):
+        return False
+    return True
+
+
+def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
+    """Skills to lift to the top for recognised task intents, as (skill id, label)."""
+    if cues.get("sentinel", 0) > 0:
+        return []
+    out = []
+    if python_task_intent(text):
+        out.append(("python-engineering", "python-task"))
+    if pr_review_intent(text):
+        out.append(("pr-review-expert", "pr-review"))
+    if email_campaign_intent(text):
+        out.append(("email-sequence", "email-campaign"))
+    if data_quality_intent(text, cues):
+        out.append(("data-quality-auditor", "data-quality"))
+    return out
+
+
 @dataclass
 class Intent:
     kind: str  # "skill", "meta", "none"
@@ -144,7 +229,24 @@ class KeywordClassifier:
             if arch and h.skill.tier == "architecture":
                 h.score *= ARCHITECTURE_BOOST
                 h.matched.append("intent:architecture")
+        prefs = [(sid, label) for sid, label in intent_preferences(text, cues) if sid in self.catalog.by_id]
+        if prefs:
+            # Pull the preferred skills in even when they share no words with the request.
+            seen = {h.skill.id for h in hits}
+            for sid, _ in prefs:
+                if sid not in seen:
+                    pool = self.catalog.search(text, limit=len(self.catalog.skills))
+                    hits += [h for h in pool if h.skill.id == sid] or [Hit(self.catalog.by_id[sid], 0.0, [])]
+                    seen.add(sid)
         hits.sort(key=lambda h: (-h.score, h.skill.id))
+        if prefs:
+            top = hits[0].score if hits else 0.0
+            for sid, label in reversed(prefs):
+                hit = next(h for h in hits if h.skill.id == sid)
+                hit.score = max(hit.score, top * 1.1, self.min_score + 1.0)
+                hit.matched.append(f"intent:{label}")
+                hits.remove(hit)
+                hits.insert(0, hit)
         return hits[: self.shortlist]
 
     def classify(self, text: str, allow_meta: bool = True) -> Intent:
