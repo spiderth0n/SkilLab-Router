@@ -41,6 +41,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Package it with Replin](#package-it-with-replin)
 - [Testing](#testing)
 - [Nightly real-provider tests](#nightly-real-provider-tests)
+- [Quality gates](#quality-gates)
 - [Limits](#limits)
 - [Design references and credits](#design-references-and-credits)
 - [Licence](#licence)
@@ -389,6 +390,52 @@ from the Actions tab (`workflow_dispatch`).
 - **Run it locally:** `tools/ci/setup_ollama.sh qwen2.5:0.5b` (Linux x86-64), then
   `SKILLAB_REQUIRE_OLLAMA=1 OLLAMA_MODEL=qwen2.5:0.5b python -m pytest -m "integration and ollama" tests/integration`.
 - The older manual workflow "Live providers (opt-in)" is still there for running a chosen set of providers by hand.
+
+## Quality gates
+
+These gates cover the whole [SkilLab project](https://github.com/users/spiderth0n/projects/2): SkilLab-Router,
+SkilLab-SKILLS, SkilLab-test and SkilLab-hub. This section is the project-level reference; the other READMEs link here.
+
+| Gate | Where it runs | Required on main in |
+|---|---|---|
+| Nightly real-provider tests | [`nightly.yml`](.github/workflows/nightly.yml), every night and on demand | (turned into a check by the next row) |
+| `nightly-gate / status` | every PR and push, in all four repos | all four repos |
+| `Ollama smoke (real tiny model)` | SkilLab-Router PRs and pushes | SkilLab-Router |
+| `golden-gate` | SkilLab-SKILLS PRs and pushes | SkilLab-SKILLS |
+| CI matrix (`test (...)` / `<os> / py<ver>`) | every PR and push | each repo |
+
+**Why there is a `nightly-gate` check.** A scheduled workflow runs on `main` on a timer, not on a pull request's commit,
+so GitHub can't make it a required status check. The reusable workflow
+[`skillab-nightly-gate.yml`](.github/workflows/skillab-nightly-gate.yml) closes that gap. Each repo calls it from a
+small `.github/workflows/nightly-gate.yml`. It looks up the latest completed `nightly.yml` run on SkilLab-Router's
+`main`, using only the built-in `GITHUB_TOKEN` with `actions: read`, and fails when that run:
+- did not succeed (**Failing**), or
+- is 26 hours old or older (**Stale**).
+
+**Override.** Add the `nightly-override` label to a pull request to pass the check for that PR, for example a PR that
+fixes the nightly itself. The check reruns when labels change. To recover from a stale or failing nightly, fix it and
+rerun it: `gh workflow run nightly.yml -R spiderth0n/SkilLab-Router`.
+
+**Rulesets.** Each repo has a repository ruleset "SkilLab quality gates" on the default branch. It requires the checks
+above and does not require reviews. Repository admins (the owner) are on the bypass list with "always", so direct pushes
+to `main` keep working for the owner (GitHub records them as bypasses). Everyone else has to open a PR with green checks.
+
+**Failures.** A failed scheduled nightly opens an issue labelled `nightly-failure` (or comments on the open one).
+
+**Project board (manual sync, no stored token).** Project 2 has a single-select field "Quality gate" (Passing, Failing,
+Stale) and two tracking items, "Nightly real-provider status" and "Golden-set gate status". GitHub Actions can't write to
+a user project without a personal token, and the owner decided not to store one. So the board is synced from a machine
+with the owner's `gh` login, which needs the `project` scope (`gh auth refresh -s project`):
+
+~~~bash
+python tools/project/sync_board.py --dry-run   # show what would change
+python tools/project/sync_board.py             # apply; idempotent; prints a one-line summary
+~~~
+
+The script reads the latest `nightly.yml` run on SkilLab-Router's main and the latest `golden-gate.yml` run on
+SkilLab-SKILLS' main. It sets "Quality gate" on the two tracking items and adds every open `nightly-failure` issue from
+the four repos to the project as Failing. If a token is approved later, a classic PAT with only the `project` scope
+could run the same script from a scheduled workflow.
 
 ## Limits
 

@@ -118,5 +118,5 @@ jobs:
           else
             gh issue create --title "Nightly real-provider tests failing" --label nightly-failure --body "$body
 
-          Close this issue once a nightly run is green again."
+          Close this issue once a nightly run is green again. To show it on the SkilLab project board, run python tools/project/sync_board.py locally."
           fi

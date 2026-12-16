@@ -1,0 +1,63 @@
+name: SkilLab nightly gate (reusable)
+
+# One shared check for every SkilLab repo (Router, SKILLS, test, hub). Each repo calls it from a tiny
+# .github/workflows/nightly-gate.yml, and its "nightly-gate / status" check is required on main by a ruleset.
+#
+# Rule: FAIL if the latest completed run of SkilLab-Router's nightly.yml on main did not succeed, or is older than
+# max_age_hours (default 26). A scheduled workflow can't itself be a required check, so this check turns its result
+# into one. Override: add the "nightly-override" label to a pull request (e.g. a PR that fixes the nightly itself).
+# Uses only the caller's built-in GITHUB_TOKEN (actions: read on a public repo); no secrets.
+
+on:
+  workflow_call:
+    inputs:
+      max_age_hours:
+        type: number
+        default: 26
+      override_label:
+        type: string
+        default: nightly-override
+      nightly_repo:
+        type: string
+        default: spiderth0n/SkilLab-Router
+      nightly_workflow:
+        type: string
+        default: nightly.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check the SkilLab nightly real-provider run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.nightly_repo }}
+          WF: ${{ inputs.nightly_workflow }}
+          MAX_AGE_H: ${{ inputs.max_age_hours }}
+          OVERRIDE: ${{ inputs.override_label }}
+          OVERRIDDEN: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, inputs.override_label) }}
+        run: |
+          run=$(gh api "repos/$REPO/actions/workflows/$WF/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0] // empty | [.id, .conclusion, .updated_at, .html_url, .event] | @tsv')
+          if [ -z "$run" ]; then
+            msg="no completed $WF run on main in $REPO yet"; status=missing
+          else
+            IFS=$'\t' read -r id conclusion updated url event <<< "$run"
+            age_h=$(( ( $(date -u +%s) - $(date -u -d "$updated" +%s) ) / 3600 ))
+            if [ "$conclusion" != "success" ]; then status=failing; msg="latest nightly ($event, $updated) concluded '$conclusion': $url"
+            elif [ "$age_h" -ge "$MAX_AGE_H" ]; then status=stale; msg="latest nightly is $age_h h old (limit $MAX_AGE_H h): $url"
+            else status=passing; msg="latest nightly passed $age_h h ago ($event): $url"; fi
+          fi
+          echo "SkilLab nightly: $status - $msg" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$status" = "passing" ]; then exit 0; fi
+          if [ "$OVERRIDDEN" = "true" ]; then
+            echo "::warning::Nightly is $status, but the '$OVERRIDE' label is set on this PR, so the gate is overridden." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "::error::Nightly real-provider run is $status. Fix it (or rerun nightly.yml in $REPO), or add the '$OVERRIDE' label to a PR that fixes it."
+          exit 1

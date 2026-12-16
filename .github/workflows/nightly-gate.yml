@@ -1,0 +1,20 @@
+name: nightly-gate
+
+# Required check: fails when the SkilLab project's nightly real-provider run (SkilLab-Router nightly.yml) is failing
+# or older than 26 h. Shared logic: spiderth0n/SkilLab-Router/.github/workflows/skillab-nightly-gate.yml
+# Override for one PR: add the "nightly-override" label.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  nightly-gate:
+    uses: ./.github/workflows/skillab-nightly-gate.yml
