@@ -54,11 +54,13 @@ TOOLS: list[dict[str, Any]] = [
                          "skill": S, "outcome": S, "source": S, "since": S, "until": S, "text": S,
                          "limit": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "csv"]}})},
     {"name": "audit_log_verify", "description": "Check the local audit log's hash chain and report any edited, removed or reordered entries.", "inputSchema": _obj({})},
-    {"name": "style_twin_dashboard", "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts (sample data in this skeleton).",
-     "inputSchema": _obj({})},
+    {"name": "style_twin_dashboard", "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts, and whether the loaded modulator profile or the built-in sample is in use.",
+     "inputSchema": _obj({"profile": {"type": "object",
+                          "description": "Optional modulator output to load (python -m styletwin modulate --out profile.json)"}})},
     {"name": "style_twin_review", "description": "Confirm or edit the style-twin profile before packaging: accept or reject candidate skills, edit traits, set the runtime policy.",
      "inputSchema": _obj({"accepted": {"type": "array", "items": S}, "rejected": {"type": "array", "items": S},
-                          "trait_edits": {"type": "object"}, "runtime_policy": S, "confirm": {"type": "boolean"}})},
+                          "trait_edits": {"type": "object"}, "runtime_policy": S, "confirm": {"type": "boolean"},
+                          "profile": {"type": "object", "description": "Optional modulator output to load before reviewing"}})},
     {"name": "style_twin_package", "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
      "inputSchema": _obj({})},
     {"name": "router_info", "description": "Version, engine, provider and catalog counts.", "inputSchema": _obj({})},
@@ -134,10 +136,20 @@ class Server:
         if name == "style_twin_dashboard":
             from .styletwin import REVIEW
 
+            if a.get("profile") is not None:
+                try:
+                    REVIEW.load_profile(a["profile"])
+                except ValueError as exc:
+                    return {"loaded": False, "error": f"malformed style-twin profile: {exc}"}
             return REVIEW.dashboard()
         if name == "style_twin_review":
             from .styletwin import REVIEW
 
+            if a.get("profile") is not None:
+                try:
+                    REVIEW.load_profile(a["profile"])
+                except ValueError as exc:
+                    return {"loaded": False, "error": f"malformed style-twin profile: {exc}"}
             return REVIEW.review(a.get("accepted"), a.get("rejected"), a.get("trait_edits"), a.get("runtime_policy"),
                                  bool(a.get("confirm")))
         if name == "style_twin_package":

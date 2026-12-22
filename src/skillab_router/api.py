@@ -60,11 +60,22 @@ class FixBody(BaseModel):
 
 
 class StyleTwinReviewBody(BaseModel):
+    profile: dict[str, Any] | None = Field(None, description="Optional modulator output (style_profile, "
+                                          "proficiency_vector, candidates) to load before reviewing.")
     accepted: list[str] = Field([], description="Candidate skill ids to accept.")
     rejected: list[str] = Field([], description="Candidate skill ids to reject.")
     trait_edits: dict[str, str] = Field({}, description="Trait kind -> new value.")
     runtime_policy: str | None = Field(None, description="off, suggest-only, apply-with-confirm or auto-apply-in-scope.")
     confirm: bool = Field(False, description="Confirm the profile as shown.")
+
+
+class StyleTwinProfileBody(BaseModel):
+    profile: dict[str, Any] | None = Field(None, description="Modulator output: style_profile, proficiency_vector, "
+                                          "candidates (and optional consent_ids).")
+    style_profile: dict[str, Any] | None = Field(None, description="Alternative: send the modulator output's keys at top level.")
+    proficiency_vector: dict[str, Any] | None = None
+    candidates: list[dict[str, Any]] | None = None
+    consent_ids: list[str] | None = None
 
 
 class StyleTwinConsentBody(BaseModel):
@@ -240,7 +251,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
 
         return auditlog.status()
 
-    # ------------------------------------------------ style-twin dashboard step (skeleton, sample data)
+    # ------------------------------------------------ style-twin dashboard step (loaded modulator profile, else sample)
     @app.get("/v1/style-twin/dashboard", tags=["style-twin"], dependencies=[Depends(auth)])
     def style_twin_dashboard():
         """Style summary, deciphered prompting level, ranked candidate skills and conflicts (sample data)."""
@@ -248,12 +259,27 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
 
         return REVIEW.dashboard()
 
+    @app.post("/v1/style-twin/profile", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_profile(body: StyleTwinProfileBody):
+        """Load a real modulator output (style_profile, proficiency_vector, candidates) into the dashboard step."""
+        from .styletwin import REVIEW
+
+        data = body.profile if body.profile is not None else body.model_dump(exclude_none=True)
+        try:
+            return REVIEW.load_profile(data)
+        except ValueError as exc:
+            raise HTTPException(400, f"malformed style-twin profile: {exc}") from exc
+
     @app.post("/v1/style-twin/review", tags=["style-twin"], dependencies=[Depends(auth)])
     def style_twin_review(body: StyleTwinReviewBody):
-        """Confirm or edit: accept/reject candidate skills, edit traits, set the runtime policy."""
+        """Confirm or edit: accept/reject candidate skills, edit traits, set the runtime policy.
+
+        With a `profile` object in the body, that modulator output is loaded first (400 if malformed)."""
         from .styletwin import REVIEW
 
         try:
+            if body.profile is not None:
+                REVIEW.load_profile(body.profile)
             return REVIEW.review(body.accepted, body.rejected, body.trait_edits, body.runtime_policy, body.confirm)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc

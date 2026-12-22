@@ -416,14 +416,38 @@ def providers_test(spec: str = typer.Argument("fake"), stream: bool = typer.Opti
 
 
 @app.command("style-twin")
-def style_twin(action: str = typer.Argument("show", help="show, review, package or reset"),
+def style_twin(action: str = typer.Argument("show", help="show, load, review, package or reset"),
                accept: str = typer.Option(None, "--accept", help="Comma-separated candidate skill ids to accept"),
                reject: str = typer.Option(None, "--reject", help="Comma-separated candidate skill ids to reject"),
                trait: list[str] = typer.Option(None, "--trait", help="Edit a trait: kind=value (repeatable)"),
                policy: str = typer.Option(None, "--policy", help="off, suggest-only, apply-with-confirm, auto-apply-in-scope"),
-               confirm: bool = typer.Option(False, "--confirm", help="Confirm the profile as shown")):
-    """Style-twin dashboard step: show the style summary, prompting level and ranked skills; confirm or edit."""
+               confirm: bool = typer.Option(False, "--confirm", help="Confirm the profile as shown"),
+               profile: str = typer.Option(None, "--profile", help="Modulator output JSON to load first "
+                                           "(python -m styletwin modulate --out profile.json)")):
+    """Style-twin dashboard step: show the style summary, prompting level and ranked skills; confirm or edit.
+
+    Loads a real modulator profile with `load --profile FILE` (or --profile on show/review)."""
+    import json as _json
+    from pathlib import Path as _Path
+
     from .styletwin import REVIEW
+
+    if profile:
+        try:
+            data = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            typer.echo(f"error: cannot read profile {profile}: {exc}")
+            raise typer.Exit(2) from exc
+        try:
+            REVIEW.load_profile(data)
+        except ValueError as exc:
+            typer.echo(f"error: malformed style-twin profile: {exc}")
+            raise typer.Exit(2) from exc
+    elif action == "load":
+        typer.echo("error: load needs --profile FILE")
+        raise typer.Exit(2)
+    if action == "load":
+        action = "show"
 
     def split(v):
         return [x.strip() for x in (v or "").split(",") if x.strip()]
@@ -443,9 +467,10 @@ def style_twin(action: str = typer.Argument("show", help="show, review, package 
     elif action == "package":
         res = REVIEW.package_request()
     else:
-        typer.echo("action must be show, review, package or reset")
+        typer.echo("action must be show, load, review, package or reset")
         raise typer.Exit(2)
     if action in ("show", "review", "reset"):
+        typer.echo(f"Profile: {res['profile_note']}")
         typer.echo(f"Style summary: {res['style_summary']}")
         typer.echo(f"Prompting level: {res['prompting_level']}   review: {res['review_status']}")
         typer.echo("Ranked candidate skills:")

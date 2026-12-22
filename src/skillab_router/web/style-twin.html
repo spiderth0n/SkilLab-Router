@@ -50,7 +50,7 @@
     return r.json();
   }
   function render(d) {
-    $("status").textContent = d.status + " · review: " + d.review_status;
+    $("status").textContent = d.status + " · review: " + d.review_status + (d.profile_note ? " · " + d.profile_note : "");
     $("summary").textContent = d.style_summary;
     $("level").textContent = d.prompting_level;
     $("traits").innerHTML = "<tr><th>Trait</th><th>Value</th><th>Confidence</th></tr>" + d.style_profile.traits.map((t) =>
