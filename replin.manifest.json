@@ -264,6 +264,52 @@
       ]
     },
     {
+      "name": "style_twin_dashboard",
+      "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts (sample data in this skeleton).",
+      "parameters": []
+    },
+    {
+      "name": "style_twin_review",
+      "description": "Confirm or edit the style-twin profile before packaging: accept or reject candidate skills, edit traits, set the runtime policy.",
+      "parameters": [
+        {
+          "name": "accepted",
+          "type": "array",
+          "description": "accepted",
+          "required": false
+        },
+        {
+          "name": "rejected",
+          "type": "array",
+          "description": "rejected",
+          "required": false
+        },
+        {
+          "name": "trait_edits",
+          "type": "object",
+          "description": "trait_edits",
+          "required": false
+        },
+        {
+          "name": "runtime_policy",
+          "type": "string",
+          "description": "runtime_policy",
+          "required": false
+        },
+        {
+          "name": "confirm",
+          "type": "boolean",
+          "description": "confirm",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "style_twin_package",
+      "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
+      "parameters": []
+    },
+    {
       "name": "audit_log_query",
       "description": "Query the local audit log (audit-log Sentinel): routing decisions, MalSkill verdicts, skill executions, heal attempts and outcomes, quarantines. Filter by event, skill, outcome, source, time or text; format json or csv. Logs stay on this machine.",
       "parameters": [

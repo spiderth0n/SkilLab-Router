@@ -59,7 +59,7 @@ def test_mcp_over_http(client):
     assert init.json()["result"]["serverInfo"]["name"] == "skillab-router"
     assert client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
     tools = client.post("/mcp", json=[{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]).json()
-    assert len(tools[0]["result"]["tools"]) == 15
+    assert len(tools[0]["result"]["tools"]) == 18
     assert client.post("/mcp", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
 
 

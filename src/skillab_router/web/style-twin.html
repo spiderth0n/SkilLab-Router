@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Style-twin · SkilLab-Router</title>
+<style>
+  :root { --bg:#0f172a; --card:#1e293b; --fg:#e2e8f0; --muted:#94a3b8; --acc:#38bdf8; --ok:#4ade80; --warn:#fbbf24; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:12px 16px; border-bottom:1px solid #334155; display:flex; gap:12px; align-items:center; }
+  header a { color:var(--acc); text-decoration:none; }
+  main { padding:12px 16px; max-width:820px; margin:0 auto; }
+  section { background:var(--card); border-radius:12px; padding:10px 12px; margin:10px 0; }
+  h2 { font-size:16px; margin:0 0 6px; } .meta { color:var(--muted); font-size:13px; }
+  table { width:100%; border-collapse:collapse; } td, th { text-align:left; padding:4px 6px; border-bottom:1px solid #334155; vertical-align:top; }
+  input[type=text] { width:100%; padding:6px; border-radius:8px; border:1px solid #334155; background:#020617; color:var(--fg); }
+  button { border:1px solid var(--acc); color:var(--acc); background:none; border-radius:999px; padding:4px 10px; cursor:pointer; }
+  button.on { background:var(--acc); color:#0f172a; }
+  .warn { color:var(--warn); } li { margin:2px 0; }
+</style>
+</head>
+<body>
+<header><a href="./">← Router</a> <b>Style-twin</b> <span class="meta" id="status"></span></header>
+<main>
+  <section><h2>Style summary</h2><div id="summary"></div></section>
+  <section><h2>Prompting level</h2><div id="level"></div></section>
+  <section><h2>Style traits</h2><div class="meta">Edit a value to change it before packaging.</div><table id="traits"></table></section>
+  <section><h2>Style conflicts</h2><ul id="conflicts"></ul></section>
+  <section><h2>Ranked candidate skills</h2><table id="skills"></table></section>
+  <section><h2>Runtime policy</h2><select id="policy"></select></section>
+  <section>
+    <button id="confirm">Confirm as shown</button> <button id="save">Save my edits</button> <button id="package">Request local draft package</button>
+    <div class="meta" id="msg"></div>
+    <h2 style="margin-top:8px">Next options</h2><ul id="next"></ul>
+  </section>
+  <p class="meta">Skeleton with sample data. The draft package is local only: nothing is published. Every step is written to the local audit log.</p>
+</main>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const base = localStorage.getItem("skr.api") || (location.pathname.startsWith("/app/") ? "" : "http://127.0.0.1:8788");
+  const token = localStorage.getItem("skr.token") || "";
+  const picks = {};
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  async function call(path, body) {
+    const h = { "Content-Type": "application/json" }; if (token) h.Authorization = "Bearer " + token;
+    const r = await fetch(base + path, { method: body ? "POST" : "GET", headers: h, body: body ? JSON.stringify(body) : undefined });
+    if (!r.ok) throw new Error(r.status + " " + (await r.text()).slice(0, 200));
+    return r.json();
+  }
+  function render(d) {
+    $("status").textContent = d.status + " · review: " + d.review_status;
+    $("summary").textContent = d.style_summary;
+    $("level").textContent = d.prompting_level;
+    $("traits").innerHTML = "<tr><th>Trait</th><th>Value</th><th>Confidence</th></tr>" + d.style_profile.traits.map((t) =>
+      "<tr><td>" + esc(t.kind) + "</td><td><input type=text data-kind='" + esc(t.kind) + "' value='" + esc(t.value) + "'></td><td>" + t.confidence.toFixed(2) + "</td></tr>").join("");
+    $("conflicts").innerHTML = d.conflicts.length ? d.conflicts.map((c) => "<li class=warn>" + esc(c.kind) + ": " + esc(c.values.join(" vs ")) + " (" + esc(c.sources.join(", ")) + ")</li>").join("") : "<li class=meta>none</li>";
+    $("skills").innerHTML = "<tr><th>#</th><th>Skill</th><th>Score</th><th>Why</th><th></th></tr>" + d.ranked_skills.map((c, i) => {
+      const a = picks[c.skill_id] !== undefined ? picks[c.skill_id] : c.accepted;
+      return "<tr><td>" + (i + 1) + "</td><td>" + esc(c.title) + "</td><td>" + c.score.toFixed(2) + "</td><td class=meta>" + esc(c.rationale) + "</td><td>" +
+        "<button data-id='" + esc(c.skill_id) + "' data-v='1' class='" + (a === true ? "on" : "") + "'>Accept</button> " +
+        "<button data-id='" + esc(c.skill_id) + "' data-v='0' class='" + (a === false ? "on" : "") + "'>Reject</button></td></tr>"; }).join("");
+    $("skills").querySelectorAll("button").forEach((b) => b.onclick = () => { picks[b.dataset.id] = b.dataset.v === "1"; render(d); });
+    $("policy").innerHTML = d.runtime_policies.map((p) => "<option" + (p === d.style_profile.runtime_policy ? " selected" : "") + ">" + esc(p) + "</option>").join("");
+    $("next").innerHTML = d.next_options.map((o) => "<li>" + esc(o) + "</li>").join("");
+  }
+  function edits() {
+    const trait_edits = {};
+    $("traits").querySelectorAll("input").forEach((i) => { trait_edits[i.dataset.kind] = i.value; });
+    return { trait_edits, runtime_policy: $("policy").value,
+             accepted: Object.keys(picks).filter((k) => picks[k]), rejected: Object.keys(picks).filter((k) => !picks[k]) };
+  }
+  async function run(fn) { try { const d = await fn(); render(d.ranked_skills ? d : await call("/v1/style-twin/dashboard")); if (d.reason) $("msg").textContent = d.reason; else if (d.note) $("msg").textContent = d.note; } catch (e) { $("msg").textContent = "Error: " + e.message; } }
+  $("confirm").onclick = () => run(() => call("/v1/style-twin/review", { confirm: true }));
+  $("save").onclick = () => run(() => call("/v1/style-twin/review", edits()));
+  $("package").onclick = async () => { try { const d = await call("/v1/style-twin/package", {}); $("msg").textContent = d.requested ? "Draft requested: " + d.selected_skills.join(", ") + ". " + d.note : d.reason; } catch (e) { $("msg").textContent = "Error: " + e.message; } };
+  run(() => call("/v1/style-twin/dashboard"));
+})();
+</script>
+</body>
+</html>

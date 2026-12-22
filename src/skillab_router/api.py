@@ -59,6 +59,20 @@ class FixBody(BaseModel):
     name: str = Field("original", description="'original' keeps the skill's name; 'variant' uses <id>-clean.")
 
 
+class StyleTwinReviewBody(BaseModel):
+    accepted: list[str] = Field([], description="Candidate skill ids to accept.")
+    rejected: list[str] = Field([], description="Candidate skill ids to reject.")
+    trait_edits: dict[str, str] = Field({}, description="Trait kind -> new value.")
+    runtime_policy: str | None = Field(None, description="off, suggest-only, apply-with-confirm or auto-apply-in-scope.")
+    confirm: bool = Field(False, description="Confirm the profile as shown.")
+
+
+class StyleTwinConsentBody(BaseModel):
+    source_id: str
+    granted: bool = True
+    scope_size: int = 0
+
+
 class SpeechBody(BaseModel):
     text: str
     max_words: int = 40
@@ -225,6 +239,38 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import auditlog
 
         return auditlog.status()
+
+    # ------------------------------------------------ style-twin dashboard step (skeleton, sample data)
+    @app.get("/v1/style-twin/dashboard", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_dashboard():
+        """Style summary, deciphered prompting level, ranked candidate skills and conflicts (sample data)."""
+        from .styletwin import REVIEW
+
+        return REVIEW.dashboard()
+
+    @app.post("/v1/style-twin/review", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_review(body: StyleTwinReviewBody):
+        """Confirm or edit: accept/reject candidate skills, edit traits, set the runtime policy."""
+        from .styletwin import REVIEW
+
+        try:
+            return REVIEW.review(body.accepted, body.rejected, body.trait_edits, body.runtime_policy, body.confirm)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/v1/style-twin/consent", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_consent(body: StyleTwinConsentBody):
+        """Record a capture consent grant or revocation in the local audit log."""
+        from .styletwin import REVIEW
+
+        return REVIEW.consent(body.source_id, body.granted, body.scope_size)
+
+    @app.post("/v1/style-twin/package", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_package():
+        """Request a LOCAL draft package of the confirmed selection (nothing is published)."""
+        from .styletwin import REVIEW
+
+        return REVIEW.package_request()
 
     @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):

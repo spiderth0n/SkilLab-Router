@@ -30,6 +30,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Conversational results](#conversational-results)
 - [Architecture](#architecture)
 - [Ved](#ved)
+- [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V1)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
 - [Providers](#providers)
 - [Catalog sources](#catalog-sources)

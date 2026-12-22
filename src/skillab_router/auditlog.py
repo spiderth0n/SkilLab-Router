@@ -34,7 +34,9 @@ from pathlib import Path
 from typing import Any
 
 VERSION = "1.0.0"
-EVENTS = ("skill_execution", "routing_decision", "heal_attempt", "heal_outcome", "malskill_verdict", "quarantine", "other")
+EVENTS = ("skill_execution", "routing_decision", "heal_attempt", "heal_outcome", "malskill_verdict", "quarantine",
+          "style_twin_consent_granted", "style_twin_consent_revoked", "style_twin_profile_generated", "style_twin_reviewed",
+          "style_twin_package_requested", "other")
 ACTIVE = "audit.jsonl"
 GENESIS = "0" * 64
 REDACTED = "[REDACTED]"

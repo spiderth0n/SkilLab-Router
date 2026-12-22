@@ -415,6 +415,47 @@ def providers_test(spec: str = typer.Argument("fake"), stream: bool = typer.Opti
     typer.echo(f"OK {p.name}:{p.model} in {int((time.perf_counter() - t0) * 1000)} ms: {text[:120]!r}")
 
 
+@app.command("style-twin")
+def style_twin(action: str = typer.Argument("show", help="show, review, package or reset"),
+               accept: str = typer.Option(None, "--accept", help="Comma-separated candidate skill ids to accept"),
+               reject: str = typer.Option(None, "--reject", help="Comma-separated candidate skill ids to reject"),
+               trait: list[str] = typer.Option(None, "--trait", help="Edit a trait: kind=value (repeatable)"),
+               policy: str = typer.Option(None, "--policy", help="off, suggest-only, apply-with-confirm, auto-apply-in-scope"),
+               confirm: bool = typer.Option(False, "--confirm", help="Confirm the profile as shown")):
+    """Style-twin dashboard step: show the style summary, prompting level and ranked skills; confirm or edit."""
+    from .styletwin import REVIEW
+
+    def split(v):
+        return [x.strip() for x in (v or "").split(",") if x.strip()]
+
+    if action == "reset":
+        REVIEW.reset()
+        res = REVIEW.dashboard()
+    elif action == "show":
+        res = REVIEW.dashboard()
+    elif action == "review":
+        edits = dict(t.split("=", 1) for t in (trait or []) if "=" in t)
+        try:
+            res = REVIEW.review(split(accept), split(reject), edits, policy, confirm)
+        except ValueError as exc:
+            typer.echo(f"error: {exc}")
+            raise typer.Exit(2) from exc
+    elif action == "package":
+        res = REVIEW.package_request()
+    else:
+        typer.echo("action must be show, review, package or reset")
+        raise typer.Exit(2)
+    if action in ("show", "review", "reset"):
+        typer.echo(f"Style summary: {res['style_summary']}")
+        typer.echo(f"Prompting level: {res['prompting_level']}   review: {res['review_status']}")
+        typer.echo("Ranked candidate skills:")
+        for i, c in enumerate(res["ranked_skills"], 1):
+            mark = {True: "accepted", False: "rejected"}.get(c["accepted"], "-")
+            typer.echo(f"  {i}. {c['skill_id']:<15} {c['score']:.2f}  [{mark}]  {c['rationale']}")
+    out(res, True)
+    next_opts(res["next_options"])
+
+
 @app.command()
 def version():
     typer.echo(__version__)
