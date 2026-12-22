@@ -120,7 +120,7 @@ class MalSkillGate:
 
             auditlog.record("quarantine", source="router", skill=skill_id, outcome="quarantined",
                             details={"operator": operator, "replacement_id": rec.get("replacement_id"),
-                                     "quarantine_path": rec.get("quarantine_path") or rec.get("quarantined_to")})
+                                     "quarantined_path": rec.get("quarantined_path")})
         except Exception:  # noqa: BLE001
             pass
         return rec
