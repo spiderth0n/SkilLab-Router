@@ -144,6 +144,42 @@ def data_quality_intent(text: str, cues: dict[str, int]) -> bool:
     return True
 
 
+TDD_SKILLS = {"test-driven-development", "tdd"}
+TDD_WORDS = token_set("tdd test tests testing unittest pytest red-green red green coverage")
+DEBUG_WORDS = token_set("bug bugs debug debugging fix fixes fixing error errors failing failure failures crash crashes "
+                        "broken traceback stacktrace exception")
+EXPLAIN_WORDS = token_set("explain explains explained understand explanation walkthrough describe meaning mean")
+DEPLOY_WORDS = token_set("deploy deploying deployment deployed ship release install setup")
+CLOUD_WORDS = token_set("azure aks eks gke aws gcp google amazon cloud")
+AZURE_SDK_WORDS = token_set("azure sdk api app apps application python javascript typescript dotnet library client code")
+TRANSLATE_WORDS = token_set("translate translates translated translation translating")
+CODE_NOUNS = token_set("function method class code script module program")
+HEAL_WORDS = token_set("heal healer healing repair fix failing fails failure broken")
+MALICIOUS_WORDS = token_set("malicious malware malskill security unsafe exfiltrate exfiltration injection scan scanning "
+                            "suspicious dangerous")
+
+
+def off_intent(skill_id: str, text: str, cues: dict[str, int]) -> str | None:
+    """Why a skill that shares words with the request is still the wrong kind of skill, or None."""
+    toks = token_set(text)
+    if skill_id in TDD_SKILLS and toks & DEBUG_WORDS and not toks & TDD_WORDS:
+        return "tdd-not-asked"
+    # "explain kubernetes deployment yaml" asks what a manifest means, not for a deployment.
+    asks_deploy = bool(toks & DEPLOY_WORDS) and not toks & EXPLAIN_WORDS
+    if skill_id.startswith("azure-kubernetes") and "kubernet" in toks and not asks_deploy and not toks & CLOUD_WORDS:
+        return "deploy-not-asked"
+    if toks & TRANSLATE_WORDS and "translat" not in skill_id:
+        return "translate-metaphor"
+    # The Azure translation skills build translation into an app; they are not for translating a text.
+    if skill_id.startswith("azure-ai-translation") and toks & TRANSLATE_WORDS and not toks & AZURE_SDK_WORDS:
+        return "translation-sdk-not-asked"
+    if skill_id == "kql" and "kql" not in toks and "kusto" not in toks and "python" in toks and toks & CODE_NOUNS:
+        return "kql-not-asked"
+    if skill_id == "malskill" and cues.get("sentinel", 0) > 0 and toks & HEAL_WORDS and not toks & MALICIOUS_WORDS:
+        return "malskill-not-asked"
+    return None
+
+
 def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
     """Skills to lift to the top for recognised task intents, as (skill id, label)."""
     if cues.get("sentinel", 0) > 0:
@@ -155,6 +191,8 @@ def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]
         out.append(("pr-review-expert", "pr-review"))
     if email_campaign_intent(text):
         out.append(("email-sequence", "email-campaign"))
+    if _has_phrase(token_set(text), [token_set("cold email"), token_set("cold emails"), token_set("cold outreach")]):
+        out.append(("cold-email", "cold-email"))
     if data_quality_intent(text, cues):
         out.append(("data-quality-auditor", "data-quality"))
     return out
@@ -238,6 +276,13 @@ class KeywordClassifier:
                     pool = self.catalog.search(text, limit=len(self.catalog.skills))
                     hits += [h for h in pool if h.skill.id == sid] or [Hit(self.catalog.by_id[sid], 0.0, [])]
                     seen.add(sid)
+        kept = []
+        for h in hits:
+            why = off_intent(h.skill.id, text, cues)
+            if why:
+                continue
+            kept.append(h)
+        hits = kept
         hits.sort(key=lambda h: (-h.score, h.skill.id))
         if prefs:
             top = hits[0].score if hits else 0.0

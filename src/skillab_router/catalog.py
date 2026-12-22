@@ -304,7 +304,8 @@ class Catalog:
         return {"total": len(self.skills), "by_tier": {t: by_tier.get(t, 0) for t in TIERS}}
 
     def healers(self) -> list[Skill]:
-        return [s for s in self.skills if s.tier == "sentinel"]
+        # Imported skills that tier_cues() sorts into the sentinel tier (e.g. visual effects) are not healers.
+        return [s for s in self.skills if s.tier == "sentinel" and (s.origin == "original" or "healer" in s.id)]
 
     # ------------------------------------------------------------------ SKILL.md
 

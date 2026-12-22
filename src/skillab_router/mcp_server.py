@@ -41,7 +41,7 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({"tier": S, "category": S})},
     {"name": "get_skill", "description": "One skill's definition and, when available, its SKILL.md.",
      "inputSchema": _obj({"id": S}, ["id"])},
-    {"name": "list_healers", "description": "The 13 Sentinel healers the router uses for failure recovery.", "inputSchema": _obj({})},
+    {"name": "list_healers", "description": "The Sentinel healers the router uses for failure recovery.", "inputSchema": _obj({})},
     {"name": "sentinel_check", "description": "Check any output for drift, hallucination, format loss or context overflow and name the healer that fits.",
      "inputSchema": _obj({"request": S, "output": S, "skill_id": S, "context": S}, ["request", "output"])},
     {"name": "heal_skill", "description": "Ask the matching Sentinel healer to diagnose a skill's failure and propose a patch (proposal only, never applied).",

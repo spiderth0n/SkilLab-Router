@@ -11,7 +11,7 @@ def client(router):
 
 def test_health_info_openapi_and_pwa(client):
     assert client.get("/healthz").json()["ok"]
-    assert client.get("/v1/info").json()["catalog"]["total"] == 534
+    assert client.get("/v1/info").json()["catalog"]["total"] == 1335
     paths = client.get("/openapi.json").json()["paths"]
     for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/friday", "/mcp"):
         assert p in paths
@@ -37,10 +37,10 @@ def test_route_resume_and_session(client):
 def test_catalog_and_sentinel_endpoints(client):
     assert client.post("/v1/classify", json={"request": "postmortem"}).json()["skill_id"] == "postmortem"
     assert client.get("/v1/skills", params={"q": "kubernetes", "limit": 3}).json()["count"] == 3
-    assert client.get("/v1/skills", params={"tier": "sentinel"}).json()["count"] == 13
+    assert client.get("/v1/skills", params={"tier": "sentinel", "limit": 100}).json()["count"] == 21
     assert client.get("/v1/skills/postmortem").json()["id"] == "postmortem"
     assert client.get("/v1/skills/missing").status_code == 404
-    assert len(client.get("/v1/healers").json()["healers"]) == 13
+    assert len(client.get("/v1/healers").json()["healers"]) == 14
     chk = client.post("/v1/sentinel/check", json={"request": "cold email", "output": "Visit https://x.fake/y now, 50% and $2M"}).json()
     assert not chk["ok"]
     assert client.post("/v1/sentinel/heal", json={"skill_id": "cold-email", "failure": "drift"}).json()["skill"]["id"] == "drift-healer-handy"

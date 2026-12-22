@@ -7,17 +7,17 @@ from skillab_router.catalog import Catalog, CatalogError, Skill, load_catalog
 
 def test_bundled_snapshot_has_all_tiers(catalog):
     c = catalog.counts()
-    assert c["total"] == 534
-    assert c["by_tier"] == {"handy": 247, "coding": 184, "architecture": 90, "sentinel": 13}
+    assert c["total"] == 1335
+    assert c["by_tier"] == {"handy": 553, "coding": 533, "architecture": 228, "sentinel": 21}
     assert catalog.meta["source_commit"]
 
 
-def test_all_thirteen_healers_present(catalog):
+def test_all_sentinel_healers_present(catalog):
     ids = {s.id for s in catalog.healers()}
     for cls in ("drift", "hallucination", "format-loss", "context-overflow"):
         for tier in ("handy", "coding", "architecture"):
             assert f"{cls}-healer-{tier}" in ids
-    assert "self-expanding-healer" in ids and len(ids) == 13
+    assert "self-expanding-healer" in ids and "malskill" in ids and len(ids) == 14
 
 
 def test_search_ranks_name_matches_first(catalog):
@@ -34,7 +34,7 @@ def test_get_and_list(catalog):
     assert catalog.get("cold-email").tier == "handy"
     with pytest.raises(CatalogError):
         catalog.get("nope")
-    assert len(catalog.list("architecture")) == 90
+    assert len(catalog.list("architecture")) == 228
 
 
 def test_generic_negatives(catalog):
@@ -63,7 +63,7 @@ def test_from_mcp(fake_mcp_command):
 
 def test_load_catalog_specs(skills_repo, monkeypatch):
     monkeypatch.delenv("SKILLAB_SKILLS_PATH", raising=False)
-    assert load_catalog("bundled").counts()["total"] == 534
+    assert load_catalog("bundled").counts()["total"] == 1335
     assert len(load_catalog(str(skills_repo)).skills) == 3
     assert len(load_catalog("bundled", skills_path=str(skills_repo)).skills) == 3
     with pytest.raises(CatalogError):

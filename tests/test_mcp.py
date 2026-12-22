@@ -43,7 +43,7 @@ def test_every_tool_works(router):
         r = call(s, name, args)
         assert not r["isError"], (name, r)
         json.loads(r["content"][0]["text"])
-    assert json.loads(call(s, "list_skills", {"tier": "sentinel"})["content"][0]["text"])["count"] == 13
+    assert json.loads(call(s, "list_skills", {"tier": "sentinel"})["content"][0]["text"])["count"] == 21
 
 
 def test_tool_errors_and_unknown_method(router):
