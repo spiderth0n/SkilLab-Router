@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Friday](https://github.com/spiderth0n/Friday) voice
-assistant), works out what the user wants, picks the right skill from the 534 in
+assistant), works out what the user wants, picks the right skill from the 1,335 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
