@@ -21,6 +21,7 @@ from typing import Any
 from .textutil import tokens
 
 TIERS = ("handy", "coding", "architecture", "sentinel")
+NON_HEALER_SENTINELS = frozenset({"audit-log"})  # original sentinel skills that do not heal
 RAW_BASE = "https://raw.githubusercontent.com/spiderth0n/SkilLab-SKILLS/main/"
 DEFAULT_NEXT = [
     "Refine the result (shorter, more detailed, different tone or format).",
@@ -304,8 +305,10 @@ class Catalog:
         return {"total": len(self.skills), "by_tier": {t: by_tier.get(t, 0) for t in TIERS}}
 
     def healers(self) -> list[Skill]:
-        # Imported skills that tier_cues() sorts into the sentinel tier (e.g. visual effects) are not healers.
-        return [s for s in self.skills if s.tier == "sentinel" and (s.origin == "original" or "healer" in s.id)]
+        # Imported skills that tier_cues() sorts into the sentinel tier (e.g. visual effects) are not healers,
+        # and neither is audit-log, the logging Sentinel that keeps the local audit log.
+        return [s for s in self.skills if s.tier == "sentinel" and s.id not in NON_HEALER_SENTINELS
+                and (s.origin == "original" or "healer" in s.id)]
 
     # ------------------------------------------------------------------ SKILL.md
 

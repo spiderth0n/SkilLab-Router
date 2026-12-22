@@ -177,6 +177,9 @@ def off_intent(skill_id: str, text: str, cues: dict[str, int]) -> str | None:
         return "kql-not-asked"
     if skill_id == "malskill" and cues.get("sentinel", 0) > 0 and toks & HEAL_WORDS and not toks & MALICIOUS_WORDS:
         return "malskill-not-asked"
+    # audit-log mentions heal attempts and routing; it is only for requests about the audit log itself.
+    if skill_id == "audit-log" and not audit_log_intent(text):
+        return "audit-log-not-asked"
     return None
 
 
@@ -192,12 +195,22 @@ def malskill_intent(text: str) -> bool:
     return bool(token_set(text) & MALSKILL_CHECK_WORDS) and bool(raw & MALSKILL_TARGET_WORDS)
 
 
+AUDIT_LOG_RE = re.compile(r"\baudit[- ]?(log|logs|logging|trail)\b", re.I)
+
+
+def audit_log_intent(text: str) -> bool:
+    """A request about the local audit log of skill runs, routing or healing (the audit-log Sentinel)."""
+    return bool(AUDIT_LOG_RE.search(text or ""))
+
+
 def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
     """Skills to lift to the top for recognised task intents, as (skill id, label)."""
     # A healing request (heal/repair/fix/failing/broken ...) is left to the healers unless it asks about malice.
     healing = bool(token_set(text) & HEAL_WORDS) and not token_set(text) & token_set("malicious malware malskill")
     if malskill_intent(text) and not healing and not off_intent("malskill", text, cues):
         return [("malskill", "malskill-check")]
+    if audit_log_intent(text):
+        return [("audit-log", "audit-log")]
     if cues.get("sentinel", 0) > 0:
         return []
     out = []

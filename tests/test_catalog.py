@@ -7,8 +7,8 @@ from skillab_router.catalog import Catalog, CatalogError, Skill, load_catalog
 
 def test_bundled_snapshot_has_all_tiers(catalog):
     c = catalog.counts()
-    assert c["total"] == 1335
-    assert c["by_tier"] == {"handy": 553, "coding": 533, "architecture": 228, "sentinel": 21}
+    assert c["total"] == 1336
+    assert c["by_tier"] == {"handy": 553, "coding": 533, "architecture": 228, "sentinel": 22}
     assert catalog.meta["source_commit"]
 
 
@@ -63,7 +63,7 @@ def test_from_mcp(fake_mcp_command):
 
 def test_load_catalog_specs(skills_repo, monkeypatch):
     monkeypatch.delenv("SKILLAB_SKILLS_PATH", raising=False)
-    assert load_catalog("bundled").counts()["total"] == 1335
+    assert load_catalog("bundled").counts()["total"] == 1336
     assert len(load_catalog(str(skills_repo)).skills) == 3
     assert len(load_catalog("bundled", skills_path=str(skills_repo)).skills) == 3
     with pytest.raises(CatalogError):

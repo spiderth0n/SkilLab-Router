@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,335 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,336 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -56,6 +56,12 @@
           "name": "clarify",
           "type": "boolean",
           "description": "Ask when two skills tie (default true)",
+          "required": false
+        },
+        {
+          "name": "runtime",
+          "type": "string",
+          "description": "Sandbox the skill call: firecracker (Linux+KVM) or fake",
           "required": false
         }
       ]
@@ -164,7 +170,7 @@
     },
     {
       "name": "list_healers",
-      "description": "The 14 Sentinel healers the router uses for failure recovery.",
+      "description": "The Sentinel healers the router uses for failure recovery.",
       "parameters": []
     },
     {
@@ -256,6 +262,71 @@
           "required": false
         }
       ]
+    },
+    {
+      "name": "audit_log_query",
+      "description": "Query the local audit log (audit-log Sentinel): routing decisions, MalSkill verdicts, skill executions, heal attempts and outcomes, quarantines. Filter by event, skill, outcome, source, time or text; format json or csv. Logs stay on this machine.",
+      "parameters": [
+        {
+          "name": "event",
+          "type": "string",
+          "description": "event",
+          "required": false
+        },
+        {
+          "name": "skill",
+          "type": "string",
+          "description": "skill",
+          "required": false
+        },
+        {
+          "name": "outcome",
+          "type": "string",
+          "description": "outcome",
+          "required": false
+        },
+        {
+          "name": "source",
+          "type": "string",
+          "description": "source",
+          "required": false
+        },
+        {
+          "name": "since",
+          "type": "string",
+          "description": "since",
+          "required": false
+        },
+        {
+          "name": "until",
+          "type": "string",
+          "description": "until",
+          "required": false
+        },
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": false
+        },
+        {
+          "name": "limit",
+          "type": "integer",
+          "description": "limit",
+          "required": false
+        },
+        {
+          "name": "format",
+          "type": "string",
+          "description": "format",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "audit_log_verify",
+      "description": "Check the local audit log's hash chain and report any edited, removed or reordered entries.",
+      "parameters": []
     },
     {
       "name": "router_info",

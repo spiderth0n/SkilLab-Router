@@ -152,6 +152,43 @@ def show(skill_id: str, as_json: bool = typer.Option(False, "--json")):
     next_opts([f"skillab-router route --skill {skill_id} \"your request\"", "skillab-router skills <query>"])
 
 
+@app.command("audit-log")
+def audit_log(action: str = typer.Argument("query", help="query, verify, status or export"),
+             event: str = typer.Option(None, "--event", help="skill_execution, routing_decision, heal_attempt, heal_outcome, malskill_verdict, quarantine, other"),
+             skill: str = typer.Option(None, "--skill"), outcome: str = typer.Option(None, "--outcome"),
+             source: str = typer.Option(None, "--source"), since: str = typer.Option(None, "--since"),
+             until: str = typer.Option(None, "--until"), text: str = typer.Option(None, "--text"),
+             limit: int = typer.Option(100, "--limit"), fmt: str = typer.Option("json", "--format", help="json or csv"),
+             out_file: Path = typer.Option(None, "--out", help="Write the export to this file")):
+    """Read the local audit log (audit-log Sentinel): query, verify the hash chain, status, or export JSON/CSV."""
+    from . import auditlog
+
+    if action == "verify":
+        res = auditlog.verify()
+        out(res, True)
+        if not res["ok"]:
+            raise typer.Exit(1)
+        return
+    if action == "status":
+        out(auditlog.status(), True)
+        return
+    if action not in ("query", "export"):
+        typer.echo("action must be query, verify, status or export")
+        raise typer.Exit(2)
+    rows = auditlog.query(event=event, skill=skill, outcome=outcome, source=source, since=since, until=until, text=text,
+                          limit=limit or None)
+    if action == "export" or fmt == "csv":
+        data = auditlog.export(rows, fmt)
+        if out_file:
+            Path(out_file).write_text(data, encoding="utf-8", newline="\n")
+            typer.echo(json.dumps({"written": str(out_file), "format": fmt, "count": len(rows)}))
+        else:
+            typer.echo(data, nl=False)
+        return
+    out({"count": len(rows), "entries": rows, "log_dir": str(auditlog.log_dir()),
+         "next_options": ["skillab-router audit-log verify", "skillab-router audit-log export --format csv --out audit.csv"]}, True)
+
+
 @app.command()
 def healers():
     """List the Sentinel healers."""

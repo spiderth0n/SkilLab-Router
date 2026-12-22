@@ -194,6 +194,38 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001 - MalSkill refused; nothing changed
             raise HTTPException(409, str(exc)) from exc
 
+    @app.get("/v1/audit-log", tags=["audit-log"], dependencies=[Depends(auth)])
+    def audit_log(event: str | None = None, skill: str | None = None, outcome: str | None = None, source: str | None = None,
+                  since: str | None = None, until: str | None = None, text: str | None = None, limit: int = 100,
+                  format: str = "json"):
+        """Query the local audit log (audit-log Sentinel). format=csv returns CSV for an audit. Local only."""
+        from . import auditlog
+
+        if format not in ("json", "csv"):
+            raise HTTPException(400, "format must be json or csv")
+        rows = auditlog.query(event=event, skill=skill, outcome=outcome, source=source, since=since, until=until,
+                              text=text, limit=limit or None)
+        if format == "csv":
+            return Response(auditlog.export(rows, "csv"), media_type="text/csv")
+        st = auditlog.status()
+        return {"enabled": st["enabled"], "log_dir": st["log_dir"], "count": len(rows), "entries": rows,
+                "next_options": ["GET /v1/audit-log/verify to check the hash chain",
+                                 "GET /v1/audit-log?format=csv to export for an audit"]}
+
+    @app.get("/v1/audit-log/verify", tags=["audit-log"], dependencies=[Depends(auth)])
+    def audit_log_verify():
+        """Check the local audit log's hash chain (tamper evidence)."""
+        from . import auditlog
+
+        return auditlog.verify()
+
+    @app.get("/v1/audit-log/status", tags=["audit-log"], dependencies=[Depends(auth)])
+    def audit_log_status():
+        """Where the local audit log is, its size, entry counts and retention settings."""
+        from . import auditlog
+
+        return auditlog.status()
+
     @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):
         return {"speech": to_speech(body.text, body.max_words)}

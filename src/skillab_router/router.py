@@ -286,6 +286,72 @@ class Router:
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
               runtime: str | None = None) -> RouteResult:
+        self._audit_depth = getattr(self, "_audit_depth", 0) + 1
+        try:
+            res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime)
+        finally:
+            self._audit_depth -= 1
+        if self._audit_depth == 0:
+            self._audit_result(res)
+        return res
+
+    def resume(self, session_id: str, answer: str) -> RouteResult:
+        self._audit_depth = getattr(self, "_audit_depth", 0) + 1
+        try:
+            res = self._resume(session_id, answer)
+        finally:
+            self._audit_depth -= 1
+        if self._audit_depth == 0:
+            self._audit_result(res)
+        return res
+
+    def _audit_result(self, res: RouteResult) -> None:
+        """Write the routing decision, MalSkill verdict, skill execution and heal attempts to the local audit log.
+
+        Local only and never fatal: a log problem never changes the reply. SKILLAB_AUDIT_LOG=off turns it off.
+        """
+        from . import auditlog
+
+        if not auditlog.enabled():
+            return
+        try:
+            skill_id = (res.skill or {}).get("id")
+            intent = res.intent or {}
+            auditlog.record("routing_decision", source="router", skill=skill_id, outcome=res.status, session=res.session_id,
+                            details={"request": res.request, "intent": intent.get("kind"), "action": intent.get("action"),
+                                     "tier": (res.skill or {}).get("tier"),
+                                     "candidates": [c.get("id") for c in (res.candidates or [])[:3]]})
+            verdict = self.malskill.verdicts.get(skill_id or "")
+            if res.malskill:
+                verdict = {"verdict": res.malskill.get("verdict") or res.malskill.get("kind"), "score": res.malskill.get("score"),
+                           "reason": res.malskill.get("reason")}
+            if skill_id and verdict and self.config.malskill:
+                auditlog.record("malskill_verdict", source="router", skill=skill_id, outcome=str(verdict.get("verdict")),
+                                session=res.session_id, details={"score": verdict.get("score"), "reason": verdict.get("reason"),
+                                                                 "blocked": bool(res.malskill)})
+            sent = res.sentinel or {}
+            if (skill_id and res.status in ("ok", "healed", "degraded", "error")) or res.malskill:
+                auditlog.record("skill_execution", source="router", skill=skill_id,
+                                outcome="blocked" if res.malskill else res.status, session=res.session_id,
+                                details={"attempts": sent.get("attempts", 0), "provider": (res.provider or {}).get("name"),
+                                         "runtime": (res.sandbox or {}).get("runtime") if res.sandbox else None})
+            heals = sent.get("heals") or []
+            for h in heals:
+                healer = h.get("healer") or {}
+                auditlog.record("heal_attempt", source="router", skill=skill_id, outcome=h.get("cls"), session=res.session_id,
+                                details={"healer": healer.get("id") if isinstance(healer, dict) else healer,
+                                         "strategy": h.get("strategy"), "attempt": h.get("attempt")})
+            if heals:
+                auditlog.record("heal_outcome", source="router", skill=skill_id,
+                                outcome="healed" if res.status == "healed" else "unresolved", session=res.session_id,
+                                details={"heal_attempts": len(heals), "status": res.status,
+                                         "unresolved": [d.get("cls") for d in (sent.get("unresolved") or [])]})
+        except Exception:  # noqa: BLE001 - logging must never break routing
+            pass
+
+    def _route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
+              inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
+              runtime: str | None = None) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
             if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
@@ -313,7 +379,7 @@ class Router:
                  "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
-    def resume(self, session_id: str, answer: str) -> RouteResult:
+    def _resume(self, session_id: str, answer: str) -> RouteResult:
         if self._NUMBER.match(answer or "") and self.pending(session_id):
             return self.answer_number(session_id, answer)
         return self._finish(self.engine.invoke(None, thread_id=session_id, resume=answer or "cancel"))

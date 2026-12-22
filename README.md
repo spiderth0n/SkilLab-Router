@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,335 in
+assistant), works out what the user wants, picks the right skill from the 1,336 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -214,6 +214,23 @@ the reason and both hashes. After a fix, **Run my request again** re-runs the re
 - API: `GET /v1/malskill/{skill_id}` returns the MalSkill report; `POST /v1/malskill/fix` with
   `{"skill_id": ..., "operator": ..., "confirm": true}` runs Fix it.
 
+## Local audit log (audit-log Sentinel)
+
+The router writes to the local audit log of the **audit-log** Sentinel skill (SkilLab-SKILLS `skills/sentinel/security/audit-log`).
+It is a logging Sentinel, not a healer, so there are still 14 Sentinel healers. For each request it records the routing
+decision, the MalSkill verdict, the skill execution, every heal attempt and its outcome, and any operator Fix it quarantine.
+
+- **Local only.** Logs stay on this machine in the per-user data folder (`~/.local/share/skillab/audit`,
+  `~/Library/Application Support/skillab/audit` on macOS, `%LOCALAPPDATA%\skillab\audit` on Windows), or in
+  `SKILLAB_AUDIT_LOG_DIR`. No network, no telemetry.
+- **On by default** because it is local and cheap (one locked append per event); a log problem never changes a reply.
+  Turn it off with `SKILLAB_AUDIT_LOG=off`.
+- Secrets (tokens, keys, passwords) are redacted before writing. Files rotate by size, with age and total-size retention.
+- Each entry is hash-chained, so `verify` shows edited, removed or reordered entries.
+- Read it with `skillab-router audit-log [query|verify|status|export] [--event E --skill S --format json|csv --out FILE]`,
+  `GET /v1/audit-log` (filters as query parameters, `format=csv`), `GET /v1/audit-log/verify`, `GET /v1/audit-log/status`,
+  or the MCP tools `audit_log_query` and `audit_log_verify`. Requests about the audit log route to the audit-log skill.
+
 ## Providers
 
 Models plug in through one interface, `ModelProvider`, which covers `complete()`/`chat()`, optional `stream()` and
@@ -334,6 +351,7 @@ Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*`
 | POST | `/v1/speech`, `/v1/ved` | Speech text; one Ved turn |
 | GET | `/v1/malskill/{skill_id}` | MalSkill report for a skill |
 | POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
+| GET | `/v1/audit-log`, `/v1/audit-log/verify`, `/v1/audit-log/status` | Query or export (JSON/CSV) the local audit log, verify its hash chain, show where it is |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
 | GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
 
@@ -343,8 +361,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 13 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak` and `router_info`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 15 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query` and `audit_log_verify`.
 
 Claude Desktop (`claude_desktop_config.json`):
 

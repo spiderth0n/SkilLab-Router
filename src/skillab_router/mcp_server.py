@@ -49,6 +49,11 @@ TOOLS: list[dict[str, Any]] = [
     {"name": "sentinel_queue", "description": "Unclassified failures clustered by the self-expanding healer for review.",
      "inputSchema": _obj({"min_size": {"type": "integer"}})},
     {"name": "speak", "description": "Turn Markdown into one short, speech-ready paragraph.", "inputSchema": _obj({"text": S, "max_words": {"type": "integer"}}, ["text"])},
+    {"name": "audit_log_query", "description": "Query the local audit log (audit-log Sentinel): routing decisions, MalSkill verdicts, skill executions, heal attempts and outcomes, quarantines. Filter by event, skill, outcome, source, time or text; format json or csv. Logs stay on this machine.",
+     "inputSchema": _obj({"event": {"type": "string", "enum": ["skill_execution", "routing_decision", "heal_attempt", "heal_outcome", "malskill_verdict", "quarantine", "other"]},
+                         "skill": S, "outcome": S, "source": S, "since": S, "until": S, "text": S,
+                         "limit": {"type": "integer"}, "format": {"type": "string", "enum": ["json", "csv"]}})},
+    {"name": "audit_log_verify", "description": "Check the local audit log's hash chain and report any edited, removed or reordered entries.", "inputSchema": _obj({})},
     {"name": "router_info", "description": "Version, engine, provider and catalog counts.", "inputSchema": _obj({})},
 ]
 
@@ -103,6 +108,22 @@ class Server:
             from .speech import to_speech
 
             return {"speech": to_speech(a["text"], int(a.get("max_words") or 40))}
+        if name == "audit_log_query":
+            from . import auditlog
+
+            rows = auditlog.query(event=a.get("event"), skill=a.get("skill"), outcome=a.get("outcome"), source=a.get("source"),
+                                  since=a.get("since"), until=a.get("until"), text=a.get("text"),
+                                  limit=int(a.get("limit") or 100))
+            fmt = a.get("format") or "json"
+            if fmt == "csv":
+                return {"format": "csv", "count": len(rows), "csv": auditlog.export(rows, "csv"),
+                        "next_options": ["audit_log_verify to check the hash chain"]}
+            return {"count": len(rows), "entries": rows, "log_dir": str(auditlog.log_dir()),
+                    "next_options": ["audit_log_verify to check the hash chain", "audit_log_query with format csv to export"]}
+        if name == "audit_log_verify":
+            from . import auditlog
+
+            return auditlog.verify()
         if name == "router_info":
             return r.info()
         raise KeyError(f"unknown tool {name!r}")

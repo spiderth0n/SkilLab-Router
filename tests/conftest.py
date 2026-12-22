@@ -84,6 +84,7 @@ def isolated_settings(tmp_path, monkeypatch, request):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("SKILLAB_ROUTER_CONFIG", str(tmp_path / "user-config" / "config.toml"))
     monkeypatch.setenv("SKILLAB_ROUTER_ENV_FILE", str(tmp_path / "no.env"))
+    monkeypatch.setenv("SKILLAB_AUDIT_LOG_DIR", str(tmp_path / "audit"))  # local audit log stays in the test folder
     yield
 
 

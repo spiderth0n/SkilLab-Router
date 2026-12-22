@@ -59,6 +59,7 @@ class MalSkillGate:
     def __init__(self, catalog: Catalog, enabled: bool = True):
         self.catalog, self.enabled = catalog, enabled
         self._cache: dict[str, dict[str, Any] | None] = {}
+        self.verdicts: dict[str, dict[str, Any]] = {}  # last verdict per skill, for the local audit log
 
     def folder(self, skill: Skill) -> Path | None:
         if self.catalog.skills_root and skill.path:
@@ -80,6 +81,7 @@ class MalSkillGate:
             rep = ms.scan_text(md, skill.id)
         d = rep.to_dict()
         d["path"] = str(folder) if folder else skill.path
+        self.verdicts[skill.id] = {"verdict": d.get("verdict"), "score": d.get("score"), "reason": d.get("reason")}
         return d
 
     def check(self, skill: Skill | None) -> dict[str, Any] | None:
@@ -113,4 +115,12 @@ class MalSkillGate:
         self.catalog._md_cache.pop(skill_id, None)
         if rec["replacement_id"] != skill_id:
             apply_quarantine(self.catalog)
+        try:  # local audit log (audit-log Sentinel); never fails the operator's action
+            from . import auditlog
+
+            auditlog.record("quarantine", source="router", skill=skill_id, outcome="quarantined",
+                            details={"operator": operator, "replacement_id": rec.get("replacement_id"),
+                                     "quarantine_path": rec.get("quarantine_path") or rec.get("quarantined_to")})
+        except Exception:  # noqa: BLE001
+            pass
         return rec

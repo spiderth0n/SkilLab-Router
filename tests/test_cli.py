@@ -41,7 +41,7 @@ def test_classify_skills_show_healers():
     assert "postmortem" in ok("classify", "create", "an", "incident", "postmortem")
     assert json.loads(ok("classify", "--json", "postmortem"))["skill_id"] == "postmortem"
     assert "kubernetes" in ok("skills", "kubernetes")
-    assert len(json.loads(ok("skills", "--tier", "sentinel", "--limit", "100", "--json"))) == 21
+    assert len(json.loads(ok("skills", "--tier", "sentinel", "--limit", "100", "--json"))) == 22
     assert "Postmortem" in ok("show", "postmortem")
     assert "self-expanding-healer" in ok("healers")
 
@@ -61,7 +61,7 @@ def test_ved_commands():
 
 
 def test_mcp_once_graph_info_version_demo():
-    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == 1335
+    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == 1336
     assert "classify -- clarify --> clarify" in ok("graph")
     assert json.loads(ok("info"))["engine"] in ("builtin", "langgraph")
     assert ok("version").strip()
