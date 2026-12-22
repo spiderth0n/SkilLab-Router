@@ -24,7 +24,7 @@ class ModelProvider(ABC):
 | `xai.py` | `xai:<model>` / `grok:<model>` | api_key (XAI_API_KEY), base_url (XAI_BASE_URL, default https://api.x.ai/v1) | SSE |
 | `gemini.py` | `gemini:<model>` | api_key (GEMINI_API_KEY or GOOGLE_API_KEY), mode (GEMINI_MODE: native or openai), base_url (GEMINI_BASE_URL) | SSE (`streamGenerateContent?alt=sse`) |
 | `emergent.py` | `emergent:<model>` | api_key (EMERGENT_LLM_KEY, must start `sk-emergent-`), base_url (EMERGENT_BASE_URL) | SSE |
-| `openai.py` | `friday:<model>` | api_key (FRIDAY_API_KEY), base_url (FRIDAY_URL) | SSE |
+| `openai.py` | `ved:<model>` (alias `friday`) | api_key (VED_API_KEY or FRIDAY_API_KEY), base_url (VED_URL or FRIDAY_URL) | SSE |
 | `anthropic.py` | `anthropic:<model>` | api_key (ANTHROPIC_API_KEY) | SSE |
 | `ollama.py` | `ollama:<model>` | host (OLLAMA_HOST) | NDJSON |
 | `cloudflare.py` | `cloudflare:@cf/meta/llama-3.1-8b-instruct` | account_id (CLOUDFLARE_ACCOUNT_ID), api_token (CLOUDFLARE_API_TOKEN), mode (CLOUDFLARE_AI_MODE: native or openai) | SSE |

@@ -61,8 +61,8 @@
       ]
     },
     {
-      "name": "friday_ask",
-      "description": "Voice-first variant of route_request for Friday: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
+      "name": "ved_ask",
+      "description": "Voice-first variant of route_request for Ved: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
       "parameters": [
         {
           "name": "text",

@@ -53,10 +53,10 @@ def test_check_heal_queue_speak():
     assert ok("speak", "**Hello**", "world").strip() == "Hello world"
 
 
-def test_friday_commands():
-    assert ok("friday", "Friday,", "create", "an", "incident", "postmortem").startswith("SAY: ")
-    assert "[tools.mcp]" in ok("friday-config")
-    entry = json.loads(ok("friday-config", "--mode", "http", "--json", "--token", "t"))[0]
+def test_ved_commands():
+    assert ok("ved", "Ved,", "create", "an", "incident", "postmortem").startswith("SAY: ")
+    assert "[tools.mcp]" in ok("ved-config")
+    entry = json.loads(ok("ved-config", "--mode", "http", "--json", "--token", "t"))[0]
     assert entry == {"name": "skillab-router", "url": "http://localhost:8788/mcp", "token": "t"}
 
 

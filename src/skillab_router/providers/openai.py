@@ -1,4 +1,4 @@
-"""OpenAI and any OpenAI-compatible /v1/chat/completions API (base_url), plus the Friday preset (xAI lives in xai.py)."""
+"""OpenAI and any OpenAI-compatible /v1/chat/completions API (base_url), plus the Ved preset (alias friday) (xAI lives in xai.py)."""
 
 from __future__ import annotations
 
@@ -58,14 +58,14 @@ class OpenAIProvider(ModelProvider):
 
 
 @register_provider
-class FridayProvider(OpenAIProvider):
-    name = "friday"
-    aliases = ()
-    description = "The Friday voice assistant's OpenAI-compatible server (its local model)."
+class VedProvider(OpenAIProvider):
+    name = "ved"
+    aliases = ("friday",)
+    description = "The Ved voice assistant's OpenAI-compatible server (its local model)."
     default_model = "qwen3.5:2b"
     settings = (
-        Setting("api_key", ("FRIDAY_API_KEY",), secret=True, help="The FRIDAY_API_KEY that './friday up' writes to Friday's .env."),
-        Setting("base_url", ("FRIDAY_URL",), default="http://localhost:8000/v1"),
+        Setting("api_key", ("VED_API_KEY", "FRIDAY_API_KEY"), secret=True, help="VED_API_KEY, or the FRIDAY_API_KEY that './ved up' writes to the assistant's .env."),
+        Setting("base_url", ("VED_URL", "FRIDAY_URL"), default="http://localhost:8000/v1"),
         Setting("temperature", (), default="0.2"),
     )
     capabilities = Capabilities(streaming=True, json_mode=False, local=True, requires_key=False)

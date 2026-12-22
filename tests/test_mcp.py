@@ -31,7 +31,7 @@ def test_every_tool_works(router):
     s = Server(router)
     res = json.loads(call(s, "route_request", {"request": "Write a cold email to a new sales lead"})["content"][0]["text"])
     assert res["skill"]["id"] == "cold-email" and res["next_options"]
-    txt = call(s, "friday_ask", {"text": "Friday, write a cold email to a new sales lead"})["content"][0]["text"]
+    txt = call(s, "ved_ask", {"text": "Ved, write a cold email to a new sales lead"})["content"][0]["text"]
     assert txt.startswith("SAY: ") and "OPTIONS: 1." in txt
     amb = json.loads(call(s, "route_request", {"request": "fix this python bug in my function"})["content"][0]["text"])
     done = json.loads(call(s, "resume_session", {"session_id": amb["session_id"], "answer": "2"})["content"][0]["text"])

@@ -38,7 +38,7 @@ def next_opts(opts: list[str]) -> None:
 
 @app.callback()
 def main_options(
-    provider: str = typer.Option(None, "--provider", "-p", help="fake (default), openai:<m>, anthropic:<m>, ollama:<m>, xai:<m>, gemini:<m>, emergent:<m>, cloudflare:<m>, friday:<m>"),
+    provider: str = typer.Option(None, "--provider", "-p", help="fake (default), openai:<m>, anthropic:<m>, ollama:<m>, xai:<m>, gemini:<m>, emergent:<m>, cloudflare:<m>, ved:<m>"),
     catalog: str = typer.Option(None, "--catalog", help="bundled, a skills.manifest.json path, a SkilLab-SKILLS checkout, a URL or mcp:<cmd>"),
     skills_path: str = typer.Option(None, "--skills-path", help="Local SkilLab-SKILLS checkout for full SKILL.md text"),
     engine: str = typer.Option(None, "--engine", help="builtin, langgraph or auto"),
@@ -191,26 +191,30 @@ def speak(text: list[str], max_words: int = 40):
     typer.echo(to_speech(" ".join(text), max_words))
 
 
-@app.command()
-def friday(text: list[str], session: str = typer.Option(None, "--session", "-s"), as_json: bool = typer.Option(False, "--json")):
-    """One Friday voice turn through the adapter (wake word stripped, pending questions answered)."""
-    from .friday import FridayAdapter
+def ved(text: list[str], session: str = typer.Option(None, "--session", "-s"), as_json: bool = typer.Option(False, "--json")):
+    """One Ved voice turn through the adapter (wake word stripped, pending questions answered)."""
+    from .ved import VedAdapter
 
-    rep = FridayAdapter(router()).handle(" ".join(text), session)
+    rep = VedAdapter(router()).handle(" ".join(text), session)
     typer.echo(json.dumps(rep.to_dict(), indent=2, ensure_ascii=False) if as_json else rep.as_text())
 
 
-@app.command("friday-config")
-def friday_config(mode: str = typer.Option("stdio", help="stdio or http"), url: str = "http://localhost:8788/mcp",
+def ved_config(mode: str = typer.Option("stdio", help="stdio or http"), url: str = "http://localhost:8788/mcp",
                   token: str = typer.Option(None, help="Bearer token for http mode"), as_json: bool = typer.Option(False, "--json")):
-    """Print the [tools.mcp] block to paste into Friday's config.toml (or the JSON for mcp-servers.json)."""
-    from .friday import friday_config_toml, mcp_server_entry
+    """Print the [tools.mcp] block to paste into Ved's config.toml (or the JSON for mcp-servers.json)."""
+    from .ved import mcp_server_entry, ved_config_toml
 
     if as_json:
         typer.echo(json.dumps([mcp_server_entry(mode, url, token)], indent=2))
     else:
-        typer.echo(friday_config_toml(mode, url, token))
+        typer.echo(ved_config_toml(mode, url, token))
 
+
+app.command("ved")(ved)
+app.command("ved-config")(ved_config)
+# Deprecated aliases from when the segment was called Friday.
+app.command("friday", hidden=True)(ved)
+app.command("friday-config", hidden=True)(ved_config)
 
 @app.command()
 def serve(host: str = "127.0.0.1", port: int = 8788):
@@ -285,7 +289,7 @@ def demo():
                f"{(res.skill or {}).get('id')}")
     for h in res.sentinel["heals"]:
         typer.echo(f"  healed {h['cls']} with {h['healer']['id']}: {h['strategy']}")
-    next_opts(["skillab-router chat", "skillab-router serve", "skillab-router friday-config"])
+    next_opts(["skillab-router chat", "skillab-router serve", "skillab-router ved-config"])
 
 
 providers_app = typer.Typer(no_args_is_help=True, help="Model providers and their locally stored credentials.")

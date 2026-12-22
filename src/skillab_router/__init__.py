@@ -1,6 +1,6 @@
 """SkilLab-Router: SPEEK's nervous system.
 
-Receive a request (for example from the Friday voice assistant), classify the intent, select a skill from
+Receive a request (for example from the Ved voice assistant), classify the intent, select a skill from
 SkilLab-SKILLS, pass context into it, execute it, check the result with the Sentinel healers and return a
 conversational, speech-ready result with suggested next options.
 

@@ -39,7 +39,7 @@ def make(spec, transport, **kw):
 
 def test_registry_has_all_builtins():
     names = set(load_providers())
-    assert {"fake", "openai", "xai", "friday", "anthropic", "ollama", "cloudflare", "gemini", "emergent"} <= names
+    assert {"fake", "openai", "xai", "ved", "anthropic", "ollama", "cloudflare", "gemini", "emergent"} <= names
     assert "example" not in names  # _template.py is not loaded
     for cls in REGISTRY.values():
         assert issubclass(cls, ModelProvider) and isinstance(cls.capabilities, Capabilities) and cls.description
@@ -81,11 +81,11 @@ def test_openai_needs_key_for_openai_com():
         make("openai", t).complete(MSGS)
 
 
-def test_xai_and_friday_presets():
+def test_xai_and_ved_presets():
     t, seen = mock({"choices": [{"message": {"content": "x"}}]})
     make("xai:grok-3", t, api_key=KEY).complete(MSGS)
     assert seen["url"] == "https://api.x.ai/v1/chat/completions"
-    make("friday", t).complete(MSGS)
+    make("ved", t).complete(MSGS)
     assert seen["url"] == "http://localhost:8000/v1/chat/completions" and seen["body"]["model"] == "qwen3.5:2b"
     with pytest.raises(ProviderError, match="XAI_API_KEY"):
         make("xai", t)

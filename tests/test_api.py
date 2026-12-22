@@ -13,7 +13,7 @@ def test_health_info_openapi_and_pwa(client):
     assert client.get("/healthz").json()["ok"]
     assert client.get("/v1/info").json()["catalog"]["total"] == 1335
     paths = client.get("/openapi.json").json()["paths"]
-    for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/friday", "/mcp"):
+    for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/ved", "/mcp"):
         assert p in paths
     assert client.get("/", follow_redirects=False).status_code in (302, 307)
     assert "SkilLab-Router" in client.get("/app/").text
@@ -48,9 +48,9 @@ def test_catalog_and_sentinel_endpoints(client):
     assert "clusters" in client.get("/v1/sentinel/queue").json()
 
 
-def test_speech_and_friday(client):
+def test_speech_and_ved(client):
     assert client.post("/v1/speech", json={"text": "**Hi** there"}).json()["speech"] == "Hi there"
-    rep = client.post("/v1/friday", json={"text": "Hey Friday, write a cold email to a new sales lead"}).json()
+    rep = client.post("/v1/ved", json={"text": "Hey Friday, write a cold email to a new sales lead"}).json()
     assert rep["speak"] and rep["skill"]["id"] == "cold-email" and rep["suggestions"]
 
 

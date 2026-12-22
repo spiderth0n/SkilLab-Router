@@ -16,5 +16,5 @@ Data: src/skillab_router/data/catalog.json.gz is a compact snapshot of skills.ma
 SkilLab-SKILLS (https://github.com/spiderth0n/SkilLab-SKILLS, MIT). Each skill there keeps its own source
 and licence (MIT, Apache-2.0 or CC0), which the snapshot preserves and the router reports with every result.
 
-Friday (https://github.com/spiderth0n/Friday, Apache-2.0) is an integration target only; none of its code is
+Ved (https://github.com/spiderth0n/SkilLab-Ved, Apache-2.0) is an integration target only; none of its code is
 included.

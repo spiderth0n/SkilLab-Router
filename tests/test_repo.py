@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_required_files_exist():
     for f in ("README.md", "LICENSE", "EULA.md", "NOTICE", "Dockerfile", "compose.yaml", "Makefile", ".gitignore",
-              "replin.manifest.json", "docs/friday.md", "docs/architecture.md", ".github/workflows/ci.yml", ".github/workflows/pages.yml",
+              "replin.manifest.json", "docs/ved.md", "docs/friday.md", "docs/architecture.md", ".github/workflows/ci.yml", ".github/workflows/pages.yml",
               ".github/workflows/live-providers.yml", "docs/providers.md", ".env.example", "src/skillab_router/providers/_template.py",
               ".github/workflows/live-providers.yml", "docs/providers.md", ".env.example", "src/skillab_router/providers/_template.py"):
         assert (ROOT / f).is_file(), f
@@ -15,7 +15,7 @@ def test_required_files_exist():
 
 def test_readme_sections_and_credits():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
-    for needle in ("## Quick start", "## Architecture", "## Friday", "## Sentinel", "## Providers", "## MCP", "## HTTP API",
+    for needle in ("## Quick start", "## Architecture", "## Ved", "## Sentinel", "## Providers", "## MCP", "## HTTP API",
                    "## Docker", "## Limits", "langchain-ai/langgraph", "wess/vive", "Zie619/n8n-workflows",
                    "Anil-matcha/Open-Generative-AI", "Ch1nyzzz/vibe-workflow-mcp", "replin convert", "untested in CI"):
         assert needle in text, needle

@@ -64,16 +64,16 @@ class SpeechBody(BaseModel):
     max_words: int = 40
 
 
-class FridayBody(BaseModel):
+class VedBody(BaseModel):
     text: str
     session_id: str | None = None
     context: str = ""
 
 
 def create_app(router: Any = None, token: str | None = None) -> FastAPI:
-    from .friday import FridayAdapter
     from .mcp_server import Server
     from .speech import to_speech
+    from .ved import VedAdapter
 
     if router is None:
         from .config import RouterConfig
@@ -194,13 +194,16 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         except Exception as exc:  # noqa: BLE001 - MalSkill refused; nothing changed
             raise HTTPException(409, str(exc)) from exc
 
-    @app.post("/v1/speech", tags=["friday"], dependencies=[Depends(auth)])
+    @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):
         return {"speech": to_speech(body.text, body.max_words)}
 
-    @app.post("/v1/friday", tags=["friday"], dependencies=[Depends(auth)])
-    def friday(body: FridayBody):
-        return FridayAdapter(router).handle(body.text, body.session_id, body.context).to_dict()
+    def ved(body: VedBody):
+        return VedAdapter(router).handle(body.text, body.session_id, body.context).to_dict()
+
+    app.post("/v1/ved", tags=["ved"], dependencies=[Depends(auth)])(ved)
+    # Deprecated alias from when the segment was called Friday.
+    app.post("/v1/friday", tags=["ved"], dependencies=[Depends(auth)], deprecated=True)(ved)
 
     @app.post("/mcp", tags=["mcp"], dependencies=[Depends(auth)])
     async def mcp_http(request: Request):

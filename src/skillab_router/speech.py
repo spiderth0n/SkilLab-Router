@@ -1,4 +1,4 @@
-"""Speech-ready text for Friday's text-to-speech: no Markdown, no URLs, short, lists of at most three items."""
+"""Speech-ready text for Ved's text-to-speech: no Markdown, no URLs, short, lists of at most three items."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 # SkilLab-Router
 
-**SPEEK's nervous system.** It takes a request (typed, or spoken to the [Friday](https://github.com/spiderth0n/Friday) voice
+**SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
 assistant), works out what the user wants, picks the right skill from the 1,335 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
@@ -11,7 +11,7 @@ Sentinel healers, and answers with a speech-ready line plus suggested next optio
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-0f172a)](https://spiderth0n.github.io/SkilLab-Router/)
 
 ~~~text
-Friday (voice) ──► SkilLab-Router ──► classify ──► select skill ──► pass context ──► execute ──► Sentinel check
+Ved (voice) ──► SkilLab-Router ──► classify ──► select skill ──► pass context ──► execute ──► Sentinel check
      ▲                                                                                              │
      └──────────── speech line + details + next options ◄──── heal and retry if needed ◄──────────┘
 ~~~
@@ -29,7 +29,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Quick start](#quick-start)
 - [Conversational results](#conversational-results)
 - [Architecture](#architecture)
-- [Friday](#friday)
+- [Ved](#ved)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
 - [Providers](#providers)
 - [Catalog sources](#catalog-sources)
@@ -96,7 +96,7 @@ Every call returns a `RouteResult` with:
 | Field | What it holds |
 |---|---|
 | `status` | `ok`, `healed`, `degraded`, `needs_input`, `meta`, `no_skill` or `cancelled` |
-| `speech` | A short, plain line for Friday's TTS (no Markdown or URLs, lists capped at three items) and "You can say: ..." |
+| `speech` | A short, plain line for Ved's TTS (no Markdown or URLs, lists capped at three items) and "You can say: ..." |
 | `display` | The full Markdown answer |
 | `next_options` | 2–4 suggested next steps: the skill's own, the model's, and router options such as "Use X instead" |
 | `skill`, `candidates` | The chosen skill (with licence and source) and the runners-up |
@@ -131,7 +131,7 @@ and follow-ups such as "make it shorter" or "more formal", which reuse the last 
 | `session.py` | Conversation continuity: turns, last skill, last answer; memory or JSON files |
 | `speech.py` | Markdown to speech-ready text |
 | `providers/` | `ModelProvider` interface, one adapter file per provider (fake, openai, xai, gemini, emergent, anthropic, ollama, cloudflare), auto-registry, local credential store |
-| `friday.py` | Friday adapter, config snippets for Friday's MCP loader, and a client for Friday's TTS |
+| `ved.py` | Ved adapter (formerly `friday.py`; the old module name still imports), config snippets for Ved's MCP loader, and a client for Ved's TTS |
 | `api.py`, `mcp_server.py`, `cli.py` | The HTTP API, MCP server and CLI over the same Router |
 | `harness.py` | Replays scripted conversations (YAML or JSON) and checks every turn |
 
@@ -141,40 +141,40 @@ More detail: [docs/architecture.md](docs/architecture.md). Print the live graph 
 LangGraph's StateGraph with its checkpointer and `interrupt()`. Install it with `pip install "skillab-router[langgraph]"`.
 `engine="auto"` picks LangGraph when it's installed. CI tests both engines on every OS and Python version.
 
-## Friday
+## Ved
 
-Friday loads external MCP servers from the `[tools.mcp]` section of its `config.toml` (`~/.openjarvis/config.toml`) and turns every
-tool into an agent tool. That is the supported extension point, so **Friday's code doesn't change**. The full guide is in
-[docs/friday.md](docs/friday.md).
+Ved loads external MCP servers from the `[tools.mcp]` section of its `config.toml` (`~/.openjarvis/config.toml`) and turns every
+tool into an agent tool. That is the supported extension point, so **Ved's code doesn't change**. The full guide is in
+[docs/ved.md](docs/ved.md).
 
-1. Install the router where Friday runs: `pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"`.
-2. Print the config block and paste it into Friday's config.toml:
+1. Install the router where Ved runs: `pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"`.
+2. Print the config block and paste it into Ved's config.toml:
 
    ~~~bash
-   skillab-router friday-config                 # stdio: Friday starts the router itself
-   skillab-router friday-config --mode http     # HTTP: point Friday at a running router (Docker, another machine)
+   skillab-router ved-config                 # stdio: Ved starts the router itself
+   skillab-router ved-config --mode http     # HTTP: point Ved at a running router (Docker, another machine)
    ~~~
 
    ~~~toml
    [tools.mcp]
    enabled = true
-   servers = '[{"name": "skillab-router", "command": "skillab-router-mcp", "args": [], "include_tools": ["friday_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]}]'
+   servers = '[{"name": "skillab-router", "command": "skillab-router-mcp", "args": [], "include_tools": ["ved_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]}]'
    ~~~
 
-3. Restart Friday (`./friday down && ./friday up`). Its agent now has a `friday_ask` tool. The tool returns
+3. Restart Ved (`./ved down && ./ved up`). Its agent now has a `ved_ask` tool (the old name `friday_ask` still works). The tool returns
    `SAY:` (read this aloud), `OPTIONS:` and `DETAILS:`, strips the wake word, and keeps a default `friday` session so follow-ups
    and "first / second" answers to its questions carry over.
 
 Other ways to connect:
 
-- **Friday as the model.** `SKILLAB_ROUTER_PROVIDER=friday:qwen3.5:2b` with `FRIDAY_URL=http://localhost:8000/v1` and
-  `FRIDAY_API_KEY` (the key `./friday up` writes to Friday's `.env`). The router then runs skills on Friday's local model through its
+- **Ved as the model.** `SKILLAB_ROUTER_PROVIDER=ved:qwen3.5:2b` with `VED_URL=http://localhost:8000/v1` and
+  `VED_API_KEY` (the key `./ved up` writes to Ved's `.env`). The router then runs skills on Ved's local model through its
   OpenAI-compatible endpoint.
-- **Friday's voice.** `FridayClient().synthesize(result.speech)` returns WAV audio from Friday's `/v1/speech/synthesize`.
-- **Plain HTTP.** `POST /v1/friday {"text": "Hey Friday, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
+- **Ved's voice.** `VedClient().synthesize(result.speech)` returns WAV audio from Ved's `/v1/speech/synthesize`.
+- **Plain HTTP.** `POST /v1/ved {"text": "Hey Friday, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
 
-The MCP path was checked against Friday's own MCP client code (`ultron.mcp.client` with its stdio and Streamable HTTP
-transports) from a local clone. A full voice session through a running Friday has not been tested.
+The MCP path was checked against Ved's own MCP client code (`ultron.mcp.client` with its stdio and Streamable HTTP
+transports) from a local clone. A full voice session through a running Ved has not been tested.
 
 ## Sentinel: failure recovery
 
@@ -197,7 +197,7 @@ nothing is ever applied automatically. Unclassified failures are clustered by si
 
 You can also use the Sentinel on its own:
 
-- `sentinel_check` / `POST /v1/sentinel/check` checks any output, for example one Friday's own model produced.
+- `sentinel_check` / `POST /v1/sentinel/check` checks any output, for example one Ved's own model produced.
 - `heal_skill` / `skillab-router heal <skill> "evidence"` runs the matching healer skill to get a diagnosis and a patch proposal.
 
 ## MalSkill: pre-execution check and quarantine
@@ -227,7 +227,7 @@ Full guide: [docs/providers.md](docs/providers.md).
 | `xai:<model>` (alias `grok`) | `xai.py` | `XAI_API_KEY`, `XAI_BASE_URL` (OpenAI-compatible `https://api.x.ai/v1`) |
 | `gemini:<model>` (alias `google`) | `gemini.py` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `GEMINI_MODE=native` (`models/{model}:generateContent`, `x-goog-api-key` header, system prompt as `systemInstruction`, roles user/model) or `openai` (`/v1beta/openai/`) |
 | `emergent:<model>` | `emergent.py` | `EMERGENT_LLM_KEY` (`sk-emergent-…`, checked), `EMERGENT_BASE_URL` (default `https://integrations.emergentagent.com/llm`). An Emergent Universal LLM Key, sent through Emergent's OpenAI-compatible LiteLLM proxy, which routes Claude, GPT and Gemini models by name |
-| `friday:<model>` | `openai.py` preset | `FRIDAY_URL`, `FRIDAY_API_KEY` |
+| `ved:<model>` (alias `friday`) | `openai.py` preset | `VED_URL` (or `FRIDAY_URL`), `VED_API_KEY` (or `FRIDAY_API_KEY`) |
 | `anthropic:<model>` | `anthropic.py` | `ANTHROPIC_API_KEY` |
 | `ollama:<model>` | `ollama.py` | `OLLAMA_HOST` (no key) |
 | `cloudflare:<model>` | `cloudflare.py` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, plus `CLOUDFLARE_AI_MODE=native` (`/accounts/{id}/ai/run/{model}`) or `openai` (`/ai/v1/chat/completions`) |
@@ -308,8 +308,8 @@ skillab-router classify "..."                 intent and shortlist, runs nothing
 skillab-router skills [QUERY] [--tier T]      search or list the catalog
 skillab-router show SKILL_ID
 skillab-router healers | check REQUEST OUTPUT | heal SKILL "evidence" | queue
-skillab-router friday "Hey Friday, ..."       one voice turn through the Friday adapter
-skillab-router friday-config [--mode http]    the [tools.mcp] block for Friday
+skillab-router ved "Hey Friday, ..."          one voice turn through the Ved adapter
+skillab-router ved-config [--mode http]       the [tools.mcp] block for Ved
 skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
 skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
 skillab-router harness examples/scenarios/*.yaml
@@ -331,7 +331,7 @@ Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*`
 | GET | `/v1/skills?q=&tier=&category=`, `/v1/skills/{id}` | Catalog |
 | GET | `/v1/healers`, `/v1/sentinel/queue` | Sentinel |
 | POST | `/v1/sentinel/check`, `/v1/sentinel/heal` | Check an output; get a healer's proposal |
-| POST | `/v1/speech`, `/v1/friday` | Speech text; one Friday turn |
+| POST | `/v1/speech`, `/v1/ved` | Speech text; one Ved turn |
 | GET | `/v1/malskill/{skill_id}` | MalSkill report for a skill |
 | POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
@@ -344,7 +344,7 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 ## MCP
 
 `skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 13 tools:
-`route_request`, `friday_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak` and `router_info`.
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak` and `router_info`.
 
 Claude Desktop (`claude_desktop_config.json`):
 
@@ -358,7 +358,7 @@ Claude Desktop (`claude_desktop_config.json`):
   desktops, has a microphone button (Web Speech API, where the browser supports it) and a "Speak" toggle that reads the
   speech line aloud. It also keeps an offline shell. A static copy is at https://spiderth0n.github.io/SkilLab-Router/app/; point
   it at your router in ⚙.
-- **MCP clients:** Claude Desktop, IDE agents and Friday, using stdio or HTTP.
+- **MCP clients:** Claude Desktop, IDE agents and Ved, using stdio or HTTP.
 - **Mobile plugins:** with [Replin](#package-it-with-replin).
 
 ## Docker
@@ -370,7 +370,7 @@ docker compose --profile ollama up -d     # plus an Ollama server; set SKILLAB_R
 
 The image runs as a non-root user and binds 0.0.0.0 inside the container. Compose publishes the port on 127.0.0.1 only. If you
 expose it further, set `SKILLAB_ROUTER_TOKEN`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
-`/skills` (see `compose.yaml`). For Friday in Docker, use the HTTP mode with
+`/skills` (see `compose.yaml`). For Ved in Docker, use the HTTP mode with
 `url: http://host.docker.internal:8788/mcp`, or join both stacks to one network.
 
 ## Package it with Replin
@@ -486,8 +486,8 @@ could run the same script from a scheduled workflow.
 - **The bundled snapshot can lag.** It matches SkilLab-SKILLS at the commit stored in its metadata. Point `--catalog` at a
   checkout to get newer skills.
 - **Sessions are in memory unless you pass `--persist`.** LangGraph checkpoints are in memory either way.
-- **Friday.** The MCP integration was checked with Friday's client code, not in a live voice session. Friday's agent has to
-  choose to call `friday_ask`; small local models may need a system-prompt hint.
+- **Ved.** The MCP integration was checked with Ved's client code, not in a live voice session. Ved's agent has to
+  choose to call `ved_ask`; small local models may need a system-prompt hint.
 
 ## Design references and credits
 
@@ -502,7 +502,7 @@ SkilLab-Router is independent code. It borrows these ideas, credited here:
 | [Ch1nyzzz/vibe-workflow-mcp](https://github.com/Ch1nyzzz/vibe-workflow-mcp) | **No licence** | Session-state continuity across tool calls, as a **design reference only**. No code was copied |
 
 Skills, healers and their texts come from [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), which records each
-skill's source and licence. The router shows them in every result. [Friday](https://github.com/spiderth0n/Friday) is
+skill's source and licence. The router shows them in every result. [Ved](https://github.com/spiderth0n/SkilLab-Ved) is
 Apache-2.0, and this repo contains none of its code.
 
 ## Licence

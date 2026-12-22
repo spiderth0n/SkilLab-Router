@@ -1,7 +1,7 @@
 """MCP server for SkilLab-Router: stdio (newline-delimited JSON-RPC 2.0) and the HTTP /mcp endpoint in api.py.
 
 The tool surface follows the MCP-driven tool interface of Anil-matcha/Open-Generative-AI (MIT): every core
-action is one MCP tool with a JSON schema, so any MCP client (Friday, Claude Desktop, IDE agents) can drive it.
+action is one MCP tool with a JSON schema, so any MCP client (Ved, Claude Desktop, IDE agents) can drive it.
 
     skillab-router-mcp                      # stdio
     skillab-router mcp --once route_request '{"request": "write a cold email"}'
@@ -29,7 +29,7 @@ TOOLS: list[dict[str, Any]] = [
                           "constraints": {"type": "array", "items": S}, "inputs": {"type": "object"},
                           "clarify": {"type": "boolean", "description": "Ask when two skills tie (default true)"},
                           "runtime": {**S, "description": "Sandbox the skill call: firecracker (Linux+KVM) or fake"}}, ["request"])},
-    {"name": "friday_ask", "description": "Voice-first variant of route_request for Friday: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
+    {"name": "ved_ask", "description": "Voice-first variant of route_request for Ved: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
      "inputSchema": _obj({"text": S, "session_id": S}, ["text"])},
     {"name": "resume_session", "description": "Answer the router's pending question (for example which skill to use) and continue.",
      "inputSchema": _obj({"session_id": S, "answer": S}, ["session_id", "answer"])},
@@ -71,10 +71,10 @@ class Server:
         if name == "route_request":
             return r.route(a["request"], a.get("session_id"), a.get("context", ""), a.get("constraints"), a.get("inputs"),
                            a.get("skill"), a.get("clarify", True), a.get("runtime")).to_dict()
-        if name == "friday_ask":
-            from .friday import FridayAdapter
+        if name in ("ved_ask", "friday_ask"):  # friday_ask: deprecated alias
+            from .ved import VedAdapter
 
-            return FridayAdapter(r).handle(a["text"], a.get("session_id")).as_text()
+            return VedAdapter(r).handle(a["text"], a.get("session_id")).as_text()
         if name == "resume_session":
             return r.resume(a["session_id"], a["answer"]).to_dict()
         if name == "classify_intent":
@@ -117,7 +117,7 @@ class Server:
                 result: Any = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[1],
                                "capabilities": {"tools": {"listChanged": False}},
                                "serverInfo": {"name": "skillab-router", "version": __version__},
-                               "instructions": "Call route_request (or friday_ask for voice) with the user's request. Every result has next_options."}
+                               "instructions": "Call route_request (or ved_ask for voice) with the user's request. Every result has next_options."}
             elif method == "ping":
                 result = {}
             elif method == "tools/list":

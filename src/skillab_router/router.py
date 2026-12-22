@@ -332,7 +332,7 @@ class Router:
         return {**s.to_dict(), "skill_md": self.catalog.skill_md(s)}
 
     def check_output(self, request: str, output: str, skill_id: str | None = None, context: str = "") -> dict[str, Any]:
-        """Run the Sentinel detectors on an output produced elsewhere (for example by Friday's own model)."""
+        """Run the Sentinel detectors on an output produced elsewhere (for example by Ved's own model)."""
         from .executor import extract_json
 
         skill = self.catalog.by_id.get(skill_id) if skill_id else None

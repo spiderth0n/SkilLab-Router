@@ -1,6 +1,6 @@
 # Architecture
 
-SkilLab-Router is SPEEK's nervous system. In the SPEEK map, Friday is the mouth, SkilLab-SKILLS is the hands, this router
+SkilLab-Router is SPEEK's nervous system. In the SPEEK map, Ved is the mouth, SkilLab-SKILLS is the hands, this router
 connects them, and an orchestrator (not built yet) will own long-running sessions.
 
 ## The graph

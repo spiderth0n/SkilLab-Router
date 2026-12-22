@@ -1,0 +1,7 @@
+[
+  {
+    "name": "skillab-router",
+    "url": "http://localhost:8788/mcp",
+    "include_tools": ["ved_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]
+  }
+]

@@ -19,7 +19,7 @@ class RouterConfig:
     """Everything the router needs. All fields have offline-safe defaults.
 
     provider        "<name>[:<model>]" for any registered provider: fake (offline, the default), openai, xai, gemini,
-                    emergent, friday, anthropic, ollama, cloudflare, or "openai:<model>@<base_url>" for OpenAI-compatible servers.
+                    emergent, ved, anthropic, ollama, cloudflare, or "openai:<model>@<base_url>" for OpenAI-compatible servers.
     classifier      "keyword" (deterministic, default) or "llm" (provider reranks the keyword shortlist).
     catalog         "bundled" (snapshot shipped in the wheel), a path to skills.manifest.json, a SkilLab-SKILLS
                     checkout, an https URL to a manifest, or "mcp:<command>" for the SkilLab-SKILLS MCP server.
