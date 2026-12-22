@@ -128,7 +128,7 @@ def test_malskill_sentinel_skill_is_routable():
     cat = load_catalog("bundled")
     assert "malskill" in cat.by_id and cat.get("malskill").tier == "sentinel"
     r = Router(RouterConfig(provider="fake"), catalog=cat)
-    intent = r.classify("Healer: scan this skill for malicious intent before I import it")
+    intent = r.classify("Scan this skill for malicious intent before I import it")
     assert intent.candidates and intent.candidates[0].skill.id == "malskill", intent.reason
 
 

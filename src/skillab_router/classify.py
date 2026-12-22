@@ -180,8 +180,24 @@ def off_intent(skill_id: str, text: str, cues: dict[str, int]) -> str | None:
     return None
 
 
+MALSKILL_CHECK_WORDS = token_set("malicious malware malskill unsafe suspicious dangerous scan scanning scans safe safety "
+                                "safely exfiltrate exfiltration exfiltrates")
+MALSKILL_TARGET_WORDS = frozenset("skill skills plugin plugins import importing imported imports".split())
+
+
+def malskill_intent(text: str) -> bool:
+    """A request to check a skill, plugin or import for malicious intent or safety, with no healing word needed."""
+    # "skill"/"skills" are stop words, so look at the raw words for the target.
+    raw = set(re.findall(r"[a-z]+", (text or "").lower()))
+    return bool(token_set(text) & MALSKILL_CHECK_WORDS) and bool(raw & MALSKILL_TARGET_WORDS)
+
+
 def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
     """Skills to lift to the top for recognised task intents, as (skill id, label)."""
+    # A healing request (heal/repair/fix/failing/broken ...) is left to the healers unless it asks about malice.
+    healing = bool(token_set(text) & HEAL_WORDS) and not token_set(text) & token_set("malicious malware malskill")
+    if malskill_intent(text) and not healing and not off_intent("malskill", text, cues):
+        return [("malskill", "malskill-check")]
     if cues.get("sentinel", 0) > 0:
         return []
     out = []
