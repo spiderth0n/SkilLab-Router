@@ -46,7 +46,7 @@ DETAILS:
 ...
 ~~~
 
-- The wake word ("Friday", "Hey Friday") is stripped.
+- The wake word ("Ved", "Hey Ved"; the old "Friday", "Hey Friday" is still stripped too) is stripped.
 - When `session_id` is omitted, the session is `friday` (override it with `SKILLAB_ROUTER_VED_SESSION`; the old `SKILLAB_ROUTER_FRIDAY_SESSION` still works), so "make it shorter"
   and "the second one" work across turns.
 - If the router asked a question and the next utterance looks like an answer, it resumes. A new full request starts fresh.
