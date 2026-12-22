@@ -315,7 +315,7 @@ class Router:
         if not auditlog.enabled():
             return
         try:
-            skill_id = (res.skill or {}).get("id")
+            skill_id = (res.skill or {}).get("id") or (res.malskill or {}).get("skill_id")
             intent = res.intent or {}
             auditlog.record("routing_decision", source="router", skill=skill_id, outcome=res.status, session=res.session_id,
                             details={"request": res.request, "intent": intent.get("kind"), "action": intent.get("action"),
