@@ -41,7 +41,7 @@ class Session:
         self.turns.append({"ts": time.time(), "request": result.get("request", ""), "status": result.get("status"),
                            "skill_id": (result.get("skill") or {}).get("id"), "summary": (result.get("output") or {}).get("summary", "")})
         self.turns = self.turns[-50:]
-        if result.get("status") in ("ok", "healed", "degraded", "meta", "no_skill"):
+        if result.get("status") in ("ok", "healed", "degraded", "meta", "no_skill", "blocked"):
             self.last_result = result
 
     def to_dict(self) -> dict[str, Any]:

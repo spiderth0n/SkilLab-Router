@@ -44,9 +44,10 @@ def main_options(
     engine: str = typer.Option(None, "--engine", help="builtin, langgraph or auto"),
     classifier: str = typer.Option(None, "--classifier", help="keyword (default) or llm"),
     persist: bool = typer.Option(None, "--persist/--no-persist", help="Keep sessions and checkpoints under ~/.skillab-router"),
+    malskill: bool = typer.Option(None, "--malskill/--no-malskill", help="MalSkill pre-execution check (on by default)"),
 ):
     _opts.update({k: v for k, v in dict(provider=provider, catalog=catalog, skills_path=skills_path, engine=engine,
-                                        classifier=classifier, persist_sessions=persist).items() if v is not None})
+                                        classifier=classifier, persist_sessions=persist, malskill=malskill).items() if v is not None})
 
 
 def _show(res, as_json: bool, speech_only: bool = False) -> None:

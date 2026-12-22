@@ -19,6 +19,7 @@ from .classify import Intent, KeywordClassifier, LLMClassifier
 from .config import RouterConfig
 from .executor import Attempt, PreparedCall, SkillExecutor
 from .graph import END, FileCheckpointer, GraphInterrupt, MemoryCheckpointer, StateGraph
+from .malskill_gate import MalSkillGate, apply_quarantine
 from .providers import Provider, make_provider
 from .sentinel import Detection, ProposalQueue, Sentinel
 from .session import SessionStore
@@ -50,6 +51,7 @@ class RouteResult:
     provider: dict[str, Any] = field(default_factory=dict)
     version: str = __version__
     sandbox: dict[str, Any] | None = None  # set when the skill call ran in a runtime (e.g. a Firecracker microVM)
+    malskill: dict[str, Any] | None = None  # set when MalSkill stopped the skill before it ran
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
@@ -76,6 +78,8 @@ class Router:
         self.provider = provider or make_provider(cfg.provider)
         kw = KeywordClassifier(self.catalog, cfg.min_score, cfg.ambiguity_margin, cfg.allow_sentinel_routing)
         self.classifier = classifier or (LLMClassifier(kw, self.provider) if cfg.classifier == "llm" else kw)
+        self.quarantined = apply_quarantine(self.catalog)  # quarantined skills are never routed or run
+        self.malskill = MalSkillGate(self.catalog, cfg.malskill)
         self.executor = SkillExecutor(self.catalog, self.provider)
         state_dir = cfg.state_dir if cfg.persist_sessions else None
         self.sentinel = Sentinel(self.catalog, cfg.context_budget_tokens,
@@ -202,6 +206,13 @@ class Router:
         prev_request = sess.prefs.get("last_request") or last.get("request", "")
         prev_response = (last.get("output") or {}).get("response", "")
         low = want
+        if low in ("fix it", "show the malskill report", "run my request again"):
+            res = self._malskill_suggestion(session_id, text, low, options, last)
+            if res is not None:
+                # Remember this reply, so its follow-ups ("Run my request again") can be picked by text or number.
+                self.sessions.get(session_id).add_turn(res.to_dict())
+                self.sessions.save(self.sessions.get(session_id))
+                return res
 
         def skill_by_name(name: str):
             n = name.strip().lower()
@@ -503,6 +514,9 @@ class Router:
         call = self.executor.prepare(skill, s["request"], s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
         if s.get("runtime"):
             call.runtime = s["runtime"]
+        block = self.malskill.check(skill)
+        if block:  # MalSkill pre-execution check: a malicious skill never runs
+            return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block}
         heals, dets = [], []
         if self.config.sentinel:
             det = self.sentinel.preflight(call, skill.tier if skill else None)
@@ -513,11 +527,13 @@ class Router:
         return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": []}
 
     def node_execute(self, s: dict[str, Any]) -> dict[str, Any]:
+        if s.get("malskill_block"):
+            return {"attempt": Attempt(error="blocked by MalSkill").to_dict(), "attempts": s.get("attempts", 0) + 1}
         att = self.executor.execute(PreparedCall.from_dict(s["call"]))
         return {"attempt": att.to_dict(), "attempts": s.get("attempts", 0) + 1}
 
     def node_check(self, s: dict[str, Any]) -> dict[str, Any]:
-        if not self.config.sentinel:
+        if not self.config.sentinel or s.get("malskill_block"):
             return {"detections": []}
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
         att = Attempt(**s["attempt"])
@@ -550,6 +566,8 @@ class Router:
             r = dict(s["meta_result"])
             r["session_id"], r["request"] = s["session_id"], s["request"]
             return r
+        if s.get("malskill_block"):
+            return self._malskill_result(s)
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
         intent = s.get("intent") or {}
         notes: list[str] = []
@@ -595,6 +613,56 @@ class Router:
             notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe(),
             sandbox=(s.get("attempt") or {}).get("sandbox"))
         return result.to_dict()
+
+    def _malskill_result(self, s: dict[str, Any]) -> dict[str, Any]:
+        b = s["malskill_block"]
+        intent = {k: v for k, v in (s.get("intent") or {}).items() if k != "candidates"}
+        if b["kind"] == "unavailable":
+            msg = (f"I didn't run {b['skill_id']}: every skill must pass MalSkill first, and MalSkill is not installed. "
+                   f"{b['reason'].split('. ', 1)[-1]} To skip the check, set SKILLAB_ROUTER_MALSKILL=0.")
+            opts = ["Start something new"]
+        else:
+            msg = (f"**I didn't run {b['skill_name']}.** MalSkill flagged it as {b['verdict']} (risk {b['score']}/100).\n\n"
+                   f"{b['reason']}\n\nThe operator who manages the skill library can choose **Fix it**: MalSkill builds a clean "
+                   f"replacement without the flagged parts, quarantines the original (it is kept, not deleted) and logs the action.")
+            opts = (["Fix it", "Show the MalSkill report", "Start something new"] if b.get("fixable")
+                    else ["Show the MalSkill report", "Start something new"])
+        speech = to_speech(f"I didn't run that skill. MalSkill flagged it as {b.get('verdict', 'unchecked')}.", self.config.speech_max_words)
+        return RouteResult(session_id=s["session_id"], request=s["request"], status="blocked", speech=speech, display=msg,
+                           next_options=opts, intent=intent, candidates=(s.get("intent") or {}).get("candidates", [])[:3],
+                           notes=["Blocked by the MalSkill pre-execution check."], engine=self.engine_name,
+                           provider=self.provider.describe(), malskill=b).to_dict()
+
+    def _malskill_suggestion(self, sid: str, text: str, low: str, options: list[str], last: dict[str, Any]) -> RouteResult | None:
+        """Fix it and the report, picked from a MalSkill block. Fix it is the operator's own action."""
+        import os
+
+        b = last.get("malskill") or {}
+        sess = self.sessions.get(sid)
+        if low == "fix it" and b.get("kind") == "malicious":
+            operator = self.config.operator or os.environ.get("SKILLAB_OPERATOR") or f"router chat operator (session {sid})"
+            try:
+                rec = self.malskill.fix(b["skill_id"], operator)
+            except Exception as exc:  # noqa: BLE001 - report, change nothing
+                return self._suggestion_reply(sid, text, f"Fix it didn't go through, and nothing was changed: {exc}",
+                                              ["Show the MalSkill report", "Start something new"], "malskill-fix")
+            sess.prefs["malskill_fixed"] = rec["replacement_id"]
+            sess.prefs["malskill_request"] = last.get("request", "")
+            self.sessions.save(sess)
+            msg = (f"**Fixed.** {rec['id']} is quarantined at {rec['quarantined_path']} (kept, not deleted). The clean replacement "
+                   f"{rec['replacement_id']} scans safe (risk {rec['replacement_score']}/100) and is now in the library. "
+                   f"Left out: {', '.join(rec['removed']) or 'nothing'}. Logged for {rec['operator']} at {rec['at']}.")
+            return self._suggestion_reply(sid, text, msg, ["Run my request again", "Start something new"], "malskill-fix")
+        if low == "show the malskill report" and b:
+            msg = f"**MalSkill report for {b.get('skill_id')}**\n\n{b.get('reason', '')}\n\n~~~diff\n{b.get('diff', '')}\n~~~"
+            res = self._suggestion_reply(sid, text, msg, [o for o in options if o != "Show the MalSkill report"], "malskill-report")
+            res.malskill = b  # keep the block, so Fix it can still be picked after the report
+            return res
+        if low == "run my request again" and sess.prefs.get("malskill_fixed"):
+            skill_id, request = sess.prefs.pop("malskill_fixed"), sess.prefs.pop("malskill_request", "")
+            self.sessions.save(sess)
+            return self._previous_skill_run(sid, skill_id, request or sess.prefs.get("last_request", ""), "", "", "malskill-rerun")
+        return None
 
     def _finish(self, state: dict[str, Any]) -> RouteResult:
         sid = state["session_id"]

@@ -42,6 +42,8 @@ class RouterConfig:
     speech_max_words: int = 40
     sentinel: bool = True
     allow_sentinel_routing: bool = True
+    malskill: bool = True  # MalSkill pre-execution check; SKILLAB_ROUTER_MALSKILL=0 or --no-malskill turns it off
+    operator: str | None = None  # recorded when the operator picks Fix it in chat (SKILLAB_OPERATOR)
 
     @classmethod
     def from_env(cls, **overrides) -> RouterConfig:
@@ -61,6 +63,10 @@ class RouterConfig:
             cfg.state_dir = Path(env["SKILLAB_ROUTER_HOME"]).expanduser()
         if env.get("SKILLAB_ROUTER_PERSIST", "").lower() in ("1", "true", "yes"):
             cfg.persist_sessions = True
+        if env.get("SKILLAB_ROUTER_MALSKILL", "").lower() in ("0", "false", "no", "off"):
+            cfg.malskill = False
+        if env.get("SKILLAB_OPERATOR"):
+            cfg.operator = env["SKILLAB_OPERATOR"]
         if env.get("SKILLAB_ROUTER_FETCH_SKILL_MD", "").lower() in ("1", "true", "yes"):
             cfg.fetch_remote_skill_md = True
         for k, v in overrides.items():

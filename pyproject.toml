@@ -24,6 +24,7 @@ dependencies = [
   "uvicorn>=0.29",
   "PyYAML>=6",
   "httpx>=0.27",
+  "skillab-malskill @ https://github.com/spiderth0n/SkilLab-MalSkill/archive/refs/heads/main.zip",
 ]
 
 [project.optional-dependencies]

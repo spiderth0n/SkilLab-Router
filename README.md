@@ -200,6 +200,20 @@ You can also use the Sentinel on its own:
 - `sentinel_check` / `POST /v1/sentinel/check` checks any output, for example one Friday's own model produced.
 - `heal_skill` / `skillab-router heal <skill> "evidence"` runs the matching healer skill to get a diagnosis and a patch proposal.
 
+## MalSkill: pre-execution check and quarantine
+
+Before a skill runs, the router scans it with [MalSkill](https://github.com/spiderth0n/SkilLab-MalSkill) (installed with the
+router). A `malicious` verdict stops the run: the reply (status `blocked`) gives the reason and offers **Fix it**,
+**Show the MalSkill report** and **Start something new**. Fix it is the library operator's own action. It builds a clean
+replacement, rescans it, quarantines the original (kept, not deleted) and writes an audit entry with the operator, the time,
+the reason and both hashes. After a fix, **Run my request again** re-runs the request with the clean skill.
+
+- Turn the check off with `--no-malskill` or `SKILLAB_ROUTER_MALSKILL=0`. `SKILLAB_OPERATOR` names the operator recorded by Fix it.
+- Skills that MalSkill quarantined (`<skills root>/_quarantine/quarantine.json`, or registries in `SKILLAB_QUARANTINE`) are
+  dropped from the catalog, so they are never routed or run. This applies even when the check is off.
+- API: `GET /v1/malskill/{skill_id}` returns the MalSkill report; `POST /v1/malskill/fix` with
+  `{"skill_id": ..., "operator": ..., "confirm": true}` runs Fix it.
+
 ## Providers
 
 Models plug in through one interface, `ModelProvider`, which covers `complete()`/`chat()`, optional `stream()` and
@@ -318,6 +332,8 @@ Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*`
 | GET | `/v1/healers`, `/v1/sentinel/queue` | Sentinel |
 | POST | `/v1/sentinel/check`, `/v1/sentinel/heal` | Check an output; get a healer's proposal |
 | POST | `/v1/speech`, `/v1/friday` | Speech text; one Friday turn |
+| GET | `/v1/malskill/{skill_id}` | MalSkill report for a skill |
+| POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
 | GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
 

@@ -164,7 +164,7 @@
     },
     {
       "name": "list_healers",
-      "description": "The 13 Sentinel healers the router uses for failure recovery.",
+      "description": "The 14 Sentinel healers the router uses for failure recovery.",
       "parameters": []
     },
     {

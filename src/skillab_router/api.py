@@ -52,6 +52,13 @@ class HealBody(BaseModel):
     failure_class: str | None = None
 
 
+class FixBody(BaseModel):
+    skill_id: str
+    operator: str = Field(..., min_length=1, description="Who is taking the Fix it action (recorded in the audit log).")
+    confirm: bool = Field(False, description="Must be true: Fix it is an operator action.")
+    name: str = Field("original", description="'original' keeps the skill's name; 'variant' uses <id>-clean.")
+
+
 class SpeechBody(BaseModel):
     text: str
     max_words: int = 40
@@ -166,6 +173,26 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     @app.get("/v1/sentinel/queue", tags=["sentinel"], dependencies=[Depends(auth)])
     def queue(min_size: int = 2):
         return {"clusters": router.sentinel.queue.clusters(min_size), "total": len(router.sentinel.queue.items)}
+
+    @app.get("/v1/malskill/{skill_id}", tags=["malskill"], dependencies=[Depends(auth)])
+    def malskill_scan(skill_id: str):
+        try:
+            rep = router.malskill.report(router.catalog.get(skill_id))
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        return {**rep, "fix_it": {"method": "POST", "path": "/v1/malskill/fix",
+                                  "body": {"skill_id": skill_id, "operator": "<your-name>", "confirm": True}}}
+
+    @app.post("/v1/malskill/fix", tags=["malskill"], dependencies=[Depends(auth)])
+    def malskill_fix(body: FixBody):
+        if not body.confirm:
+            raise HTTPException(400, "Fix it is an operator action: send confirm=true with the operator's name.")
+        try:
+            return router.malskill.fix(body.skill_id, body.operator, body.name)
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except Exception as exc:  # noqa: BLE001 - MalSkill refused; nothing changed
+            raise HTTPException(409, str(exc)) from exc
 
     @app.post("/v1/speech", tags=["friday"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):
