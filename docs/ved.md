@@ -33,7 +33,7 @@ Or use a server file next to config.toml (Ved supports `servers = "mcp-servers.j
 
 ## What Ved's agent sees
 
-`ved_ask {"text": "Hey Friday, write a cold email to a new sales lead"}` returns:
+`ved_ask {"text": "Hey Ved, write a cold email to a new sales lead"}` returns:
 
 ~~~text
 SAY: I used Cold Email on your request: ... You can say: refine the result or apply the same approach to the next item.

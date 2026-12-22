@@ -171,7 +171,7 @@ Other ways to connect:
   `VED_API_KEY` (the key `./ved up` writes to Ved's `.env`). The router then runs skills on Ved's local model through its
   OpenAI-compatible endpoint.
 - **Ved's voice.** `VedClient().synthesize(result.speech)` returns WAV audio from Ved's `/v1/speech/synthesize`.
-- **Plain HTTP.** `POST /v1/ved {"text": "Hey Friday, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
+- **Plain HTTP.** `POST /v1/ved {"text": "Hey Ved, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
 
 The MCP path was checked against Ved's own MCP client code (`ultron.mcp.client` with its stdio and Streamable HTTP
 transports) from a local clone. A full voice session through a running Ved has not been tested.
@@ -325,7 +325,7 @@ skillab-router classify "..."                 intent and shortlist, runs nothing
 skillab-router skills [QUERY] [--tier T]      search or list the catalog
 skillab-router show SKILL_ID
 skillab-router healers | check REQUEST OUTPUT | heal SKILL "evidence" | queue
-skillab-router ved "Hey Friday, ..."          one voice turn through the Ved adapter
+skillab-router ved "Hey Ved, ..."          one voice turn through the Ved adapter
 skillab-router ved-config [--mode http]       the [tools.mcp] block for Ved
 skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
 skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
