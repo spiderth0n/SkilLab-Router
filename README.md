@@ -1,6 +1,6 @@
 # SkilLab-Router
 
-**SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
+I built SkilLab-Router as SPEEK's nervous system. It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
 assistant), works out what the user wants, picks the right skill from the 1,376 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
@@ -45,6 +45,11 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Quality gates](#quality-gates)
 - [Limits](#limits)
 - [Design references and credits](#design-references-and-credits)
+- [P-Delay (Professional Delay)](#p-delay-professional-delay)
+- [Skimmer](#skimmer)
+- [Hallucination Guard](#hallucination-guard)
+- [Balance](#balance)
+- [Polyglot](#polyglot)
 - [Licence](#licence)
 
 ## Quick start
@@ -307,7 +312,7 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 
 | `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |
 |---|---|
-| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB), so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
+| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB). I bundled it so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
 | `/path/to/SkilLab-SKILLS` | A checkout: skills.manifest.json, or the per-tier `skills/<tier>/index.json` files if the manifest is missing |
 | `/path/to/skills.manifest.json` | One manifest file |
 | `https://.../skills.manifest.json` | A remote manifest |
@@ -530,11 +535,6 @@ Skills, healers and their texts come from [SkilLab-SKILLS](https://github.com/sp
 skill's source and licence. The router shows them in every result. [Ved](https://github.com/spiderth0n/SkilLab-Ved) is
 Apache-2.0, and this repo contains none of its code.
 
-## Licence
-
-The source code is [MIT](LICENSE). End users of built, packaged or hosted distributions (for example Replin plugins) are also
-covered by the [EULA](EULA.md). Third-party notices are in [NOTICE](NOTICE).
-
 ## P-Delay (Professional Delay)
 
 P-Delay (`p-delay`, handy tier in SkilLab-SKILLS) adds a configurable pause before a skill runs. Three benefits:
@@ -636,3 +636,8 @@ Detection uses fixed rules and no model: Unicode ranges for other scripts, commo
 Translation needs a real model, and its quality depends on that model. In a quick test with the small `qwen2.5:1.5b`, Spanish, French, Chinese, Japanese and Russian worked both ways; German, Portuguese, Arabic and Hindi requests were understood but their replies had meaning errors (Hindi replies were unusable), and Bengali, Tamil and Telugu failed. Use a larger multilingual model for those. With the offline fake model, or when a translation is not usable, Polyglot uses the original text or keeps that part in English and says so in a note. Code blocks are never translated, and links, numbers and technical terms that a translation drops are added back to the prompt. The `context` field and the structured `output` field are not translated. When it runs, the route result includes a `polyglot` object with the language, both prompts, the confirmation, the order and any part that stayed in English.
 
 Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`, `POST /v1/polyglot`, `GET /v1/polyglot/config`, MCP tool `polyglot`.
+
+## Licence
+
+The source code is [MIT](LICENSE). End users of built, packaged or hosted distributions (for example Replin plugins) are also
+covered by the [EULA](EULA.md). Third-party notices are in [NOTICE](NOTICE).
