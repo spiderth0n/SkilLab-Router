@@ -50,17 +50,19 @@ SAMPLE_VECTOR: dict[str, Any] = {
     "confidence": {"prompting": 0.9, "coding": 0.9, "writing": 0.9, "review": 0.9, "testing": 0.9, "architecture": 0.9},
     "prompting_level": "advanced",
 }
+# Real SkilLab-SKILLS library ids that the root modulator proposes for the sample profile's traits
+# (naming, error handling, commit voice, comments, prompting). No placeholder names.
 SAMPLE_CANDIDATES: list[dict[str, Any]] = [
-    {"skill_id": "style-coder", "title": "Style Coder", "rationale": "coding habits observed", "score": 0.675,
-     "accepted": None},
-    {"skill_id": "style-reviewer", "title": "Style Reviewer", "rationale": "error-handling and test signals",
-     "score": 0.5, "accepted": None},
-    {"skill_id": "style-author", "title": "Style Author", "rationale": "writing and commit voice signals", "score": 0.5,
-     "accepted": None},
-    {"skill_id": "prompt-cleaner", "title": "Prompt Cleaner", "rationale": "prompting level is advanced", "score": 0.4,
-     "accepted": None},
-    {"skill_id": "style-tester", "title": "Style Tester", "rationale": "test style signals", "score": 0.45,
-     "accepted": None},
+    {"skill_id": "prompt-harness-architect", "title": "Prompt Harness Architect",
+     "rationale": "matches your style signals: llm, prompt (prompting)", "score": 1.0, "accepted": None},
+    {"skill_id": "debugging-and-error-recovery", "title": "Debugging And Error Recovery",
+     "rationale": "matches your style signals: debugging, error (error handling)", "score": 1.0, "accepted": None},
+    {"skill_id": "commit-craft", "title": "Commit Craft",
+     "rationale": "matches your style signals: commit (commit voice)", "score": 1.0, "accepted": None},
+    {"skill_id": "tidy-comments", "title": "Tidy Comments",
+     "rationale": "matches your style signals: comment, improve (comments)", "score": 1.0, "accepted": None},
+    {"skill_id": "namekit", "title": "Namekit",
+     "rationale": "matches your style signals: naming (naming)", "score": 1.0, "accepted": None},
 ]
 
 
@@ -104,8 +106,9 @@ def validate_profile(data: Any) -> dict[str, Any]:
         raise ValueError("missing object 'style_profile'")
     if not isinstance(vec, dict):
         raise ValueError("missing object 'proficiency_vector'")
-    if not isinstance(cands, list) or not cands:
-        raise ValueError("missing non-empty list 'candidates'")
+    # An empty list is valid: the modulator proposes no candidates when no library skill matches the profile.
+    if not isinstance(cands, list):
+        raise ValueError("missing list 'candidates'")
 
     if not _label(prof.get("profile_id"), 100):
         raise ValueError("style_profile.profile_id must be a non-empty string")

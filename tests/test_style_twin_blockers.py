@@ -45,7 +45,7 @@ def test_http_loads_real_profile_and_package_carries_its_id():
     d = c.post("/v1/style-twin/profile", json=modulator_output()).json()
     assert d["profile_source"] == "loaded" and d["profile_id"] == "sp-real00001"
     assert c.get("/v1/style-twin/dashboard").json()["profile_id"] == "sp-real00001"
-    c.post("/v1/style-twin/review", json={"accepted": ["style-coder"]})
+    c.post("/v1/style-twin/review", json={"accepted": ["commit-craft"]})
     p = c.post("/v1/style-twin/package").json()
     assert p["requested"] and p["profile_id"] == "sp-real00001"
     assert p["style_profile"]["profile_id"] == "sp-real00001"
@@ -61,7 +61,7 @@ def test_review_body_can_carry_profile_wrapped():
 
 @pytest.mark.parametrize("bad", [
     {}, {"style_profile": {}},
-    {**modulator_output(), "candidates": []},
+    {**modulator_output(), "candidates": "none"},
     {**modulator_output(), "proficiency_vector": {"scores": {}, "confidence": {}, "prompting_level": "advanced"}},
     "not an object",
 ])
@@ -105,7 +105,7 @@ def test_cli_profile_option(tmp_path):
 def test_review_state_survives_restart_and_reset_clears():
     c = TestClient(create_app())
     c.post("/v1/style-twin/profile", json=modulator_output("sp-restart01"))
-    c.post("/v1/style-twin/review", json={"accepted": ["style-author"], "trait_edits": {"comments": "few-comments"}})
+    c.post("/v1/style-twin/review", json={"accepted": ["tidy-comments"], "trait_edits": {"comments": "few-comments"}})
     assert state_path().is_file()
     # a restart: a new process / new review object reads the saved file
     code = ("from skillab_router.styletwin import StyleTwinReview as S; import json; d = S().dashboard();"
@@ -114,7 +114,7 @@ def test_review_state_survives_restart_and_reset_clears():
             "{t['kind']: t['value'] for t in d['style_profile']['traits']}['comments']]))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          env={**os.environ, "PYTHONPATH": "src"}, cwd=os.path.dirname(os.path.dirname(__file__)))
-    assert json.loads(out.stdout) == ["loaded", "sp-restart01", "edited", ["style-author"], "few-comments"], out.stderr
+    assert json.loads(out.stdout) == ["loaded", "sp-restart01", "edited", ["tidy-comments"], "few-comments"], out.stderr
     c2 = TestClient(create_app())
     assert c2.get("/v1/style-twin/dashboard").json()["review_status"] == "edited"
     REVIEW.reset()

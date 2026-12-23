@@ -51,7 +51,7 @@ values, and pick a runtime policy (`off`, `suggest-only` (default), `apply-with-
 |---|---|
 | Dashboard | `/app/style-twin.html` (linked from the `/app/` header) |
 | HTTP | `GET /v1/style-twin/dashboard`, `POST /v1/style-twin/profile`, `POST /v1/style-twin/review`, `POST /v1/style-twin/consent`, `POST /v1/style-twin/package` |
-| CLI | `skillab-router style-twin show`, `skillab-router style-twin load --profile profile.json`, `skillab-router style-twin review --accept style-coder --trait comments=few-comments`, `skillab-router style-twin package`, `skillab-router style-twin reset` |
+| CLI | `skillab-router style-twin show`, `skillab-router style-twin load --profile profile.json`, `skillab-router style-twin review --accept commit-craft --trait comments=few-comments`, `skillab-router style-twin package`, `skillab-router style-twin reset` |
 | MCP | `style_twin_dashboard`, `style_twin_review`, `style_twin_package` |
 | Python | `from skillab_router.styletwin import REVIEW` |
 

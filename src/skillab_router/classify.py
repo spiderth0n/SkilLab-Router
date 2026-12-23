@@ -203,6 +203,54 @@ def audit_log_intent(text: str) -> bool:
     return bool(AUDIT_LOG_RE.search(text or ""))
 
 
+# Debugging a program (not a deployed production system, a browser page or an MCP server) is a job for the
+# general debugging skills, even when a specialist skill happens to mention "debug".
+DEBUG_REQUEST_WORDS = token_set("debug debugging debugger bug bugs diagnose diagnosing troubleshoot troubleshooting "
+                                "crash crashes traceback stacktrace")
+DEBUG_OTHER_DOMAIN = token_set("mcp production browser ui frontend webpage website playwright selenium css react vue "
+                               "performance slow latency memory kubernetes docker")
+OTHER_CODE_LANGUAGES = OTHER_LANGUAGES - PY_FRAMEWORKS
+# Writing general Python code (a function, script, module or CLI) belongs to the Python engineering skill when
+# no framework, platform or other language is named.
+PYTHON_CODE_VERBS = token_set("write writes writing create create implement implementing code coding build make "
+                              "parse parsing read reading")
+PYTHON_CODE_NOUNS = token_set("function function script module class code cli program snippet")
+PLATFORM_WORDS = token_set("event sourcing sourced log logs azure aws gcp google snowflake kubernetes docker lambda "
+                           "spark notebook agent agents sdk api")
+# Dockerfiles and container images are Docker work unless a cloud platform is named.
+DOCKER_WORDS = token_set("dockerfile dockerfiles docker dockerize dockerise containerize containerise container "
+                         "containers")
+DOCKER_PLATFORM_WORDS = token_set("azure aks aws gcp google amazon ecs eks cloud kubernetes kubernete")
+
+
+def python_debug_intent(text: str) -> bool:
+    """Debugging code, with Python named or no other language named."""
+    toks = token_set(text)
+    if not toks & DEBUG_REQUEST_WORDS or toks & DEBUG_OTHER_DOMAIN:
+        return False
+    if toks & (REVIEW_VERBS | PR_WORDS):     # reviewing code for bugs is a review, not a debugging session
+        return False
+    if "python" in toks:
+        return not toks & (OTHER_CODE_LANGUAGES - {"python"})
+    return not toks & OTHER_CODE_LANGUAGES
+
+
+def python_code_intent(text: str) -> bool:
+    """Writing general Python code: Python named, a code verb or code noun, no framework/platform/other language."""
+    toks = token_set(text)
+    if "python" not in toks or not (toks & PYTHON_CODE_VERBS or toks & PYTHON_CODE_NOUNS):
+        return False
+    if toks & DEBUG_REQUEST_WORDS:
+        return False
+    return not toks & (PY_FRAMEWORKS | PLATFORM_WORDS | (OTHER_CODE_LANGUAGES - {"python"}))
+
+
+def dockerfile_intent(text: str) -> bool:
+    """A Dockerfile, Docker image or containerising, with no cloud platform named."""
+    toks = token_set(text)
+    return bool(toks & DOCKER_WORDS) and not toks & DOCKER_PLATFORM_WORDS and "python" not in toks
+
+
 def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
     """Skills to lift to the top for recognised task intents, as (skill id, label)."""
     # A healing request (heal/repair/fix/failing/broken ...) is left to the healers unless it asks about malice.
@@ -216,6 +264,12 @@ def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]
     out = []
     if python_task_intent(text):
         out.append(("python-engineering", "python-task"))
+    if python_debug_intent(text):
+        out.append(("diagnosing-bugs", "debug-code"))
+    if python_code_intent(text):
+        out.append(("python-engineering", "python-code"))
+    if dockerfile_intent(text):
+        out.append(("docker-expert", "dockerfile"))
     if pr_review_intent(text):
         out.append(("pr-review-expert", "pr-review"))
     if email_campaign_intent(text):
@@ -313,6 +367,16 @@ class KeywordClassifier:
             kept.append(h)
         hits = kept
         hits.sort(key=lambda h: (-h.score, h.skill.id))
+        if prefs and hits:
+            # The new general intents only correct a wrong leader. When the leader is already a fitting skill
+            # (a debugging skill for a debugging request, a Docker skill for a Dockerfile), keep the ranking,
+            # including an ambiguous shortlist the user is asked to choose from.
+            leader = hits[0].skill.id
+            fitting = {"debug-code": lambda i: "debug" in i or "bug" in i,
+                       "python-code": lambda i: i == "python-engineering",
+                       "dockerfile": lambda i: "docker" in i or "container" in i}
+            prefs = [(sid, label) for sid, label in prefs
+                     if sid == leader or label not in fitting or not fitting[label](leader)]
         if prefs:
             top = hits[0].score if hits else 0.0
             for sid, label in reversed(prefs):

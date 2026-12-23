@@ -32,12 +32,12 @@ def test_dashboard_sample():
 def test_review_edit_package_and_audit():
     c = TestClient(create_app())
     assert c.post("/v1/style-twin/package").json()["requested"] is False
-    r = c.post("/v1/style-twin/review", json={"accepted": ["style-coder"], "rejected": ["style-tester"],
+    r = c.post("/v1/style-twin/review", json={"accepted": ["commit-craft"], "rejected": ["namekit"],
                                              "trait_edits": {"comments": "few-comments"}}).json()
     assert r["review_status"] == "edited"
-    assert {s["skill_id"]: s["accepted"] for s in r["ranked_skills"]}["style-coder"] is True
+    assert {s["skill_id"]: s["accepted"] for s in r["ranked_skills"]}["commit-craft"] is True
     p = c.post("/v1/style-twin/package").json()
-    assert p["requested"] and p["draft_only"] and p["selected_skills"] == ["style-coder"]
+    assert p["requested"] and p["draft_only"] and p["selected_skills"] == ["commit-craft"]
     c.post("/v1/style-twin/consent", json={"source_id": "local-git", "granted": False})
     events = [e["event"] for e in auditlog.entries()]
     assert {"style_twin_reviewed", "style_twin_package_requested", "style_twin_consent_revoked"} <= set(events)
