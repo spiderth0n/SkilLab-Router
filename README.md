@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,374 in
+assistant), works out what the user wants, picks the right skill from the 1,375 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -363,8 +363,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 21 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `hallucination_guard` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 22 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes no arguments and only requests a
@@ -585,3 +585,21 @@ It uses fixed rules, never goes online and never changes or blocks the output. W
 | Ignore | `ignore: ["my-draft-skill"]` in the config file |
 
 Standalone: `skillab-router hallucination-guard "the output" [--strict] [--fail-on-flag]`, `POST /v1/hallucination-guard`, `GET /v1/hallucination-guard/config`, MCP tool `hallucination_guard`.
+
+## Polyglot
+
+Polyglot (`polyglot`, Handy tier in SkilLab-SKILLS) lets the user write in their own language while the router works on one standardized English prompt. It detects the language, translates the request to English with the router's configured model, trims it with Skimmer's keyword rules, routes and runs that prompt as usual, and translates the reply back. The reply opens with a short confirmation in the user's language that shows the prompt, for example `Esto es lo que voy a usar: review my Python function for errors`. Code: `src/skillab_router/polyglot.py`, connected to the router by `src/skillab_router/polyglotting.py`. Off by default.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_POLYGLOT=on`, or `enabled: true` in the config file (`SKILLAB_POLYGLOT_CONFIG`, else `~/.skillab/polyglot.json`). Ved uses it too when it is on |
+| Per request | CLI `route --polyglot` or `--no-polyglot`, HTTP `POST /v1/route` field `polyglot`, MCP `route_request` argument `polyglot`; wins over the setting above |
+| Language | Detected. To set it: CLI `--language hi`, HTTP or MCP `language`, or `language: "hi"` in the config file |
+| Hide the confirmation | `show_confirmation: false` in the config file |
+| Chain | Polyglot, then Skimmer, then P-Delay: `SKILLAB_CHAIN_POLYGLOT_SKIMMER_PDELAY=1`, CLI `route --polyglot-chain`, HTTP or MCP `polyglot_chain` |
+
+Detection uses fixed rules and no model: Unicode ranges for other scripts, common words and accents for Latin-script languages. It knows 31 languages, including English, Hindi, Spanish, French, German, Portuguese, Chinese, Japanese, Arabic, Russian, Bengali, Tamil and Telugu. A very short Latin-script message without common words counts as English, and so does Hindi typed in Latin letters, so set the language for those.
+
+Translation needs a real model, and its quality depends on that model. In a quick test with the small `qwen2.5:1.5b`, Spanish, French, Chinese, Japanese and Russian worked both ways; German, Portuguese, Arabic and Hindi requests were understood but their replies had meaning errors (Hindi replies were unusable), and Bengali, Tamil and Telugu failed. Use a larger multilingual model for those. With the offline fake model, or when a translation is not usable, Polyglot uses the original text or keeps that part in English and says so in a note. Code blocks are never translated, and links, numbers and technical terms that a translation drops are added back to the prompt. The `context` field and the structured `output` field are not translated. When it runs, the route result includes a `polyglot` object with the language, both prompts, the confirmation, the order and any part that stayed in English.
+
+Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`, `POST /v1/polyglot`, `GET /v1/polyglot/config`, MCP tool `polyglot`.

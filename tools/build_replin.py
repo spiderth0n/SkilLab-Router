@@ -18,7 +18,7 @@ def main() -> None:
                    "required": k in schema.get("required", [])} for k, v in schema.get("properties", {}).items()]
         tools.append({"name": t["name"], "description": t["description"], "parameters": params})
     manifest = {"name": "skillab-router", "version": __version__,
-                "description": "SkilLab-Router: route requests to 1,374 SkilLab skills, run them, heal failures, speech-ready replies.",
+                "description": "SkilLab-Router: route requests to 1,375 SkilLab skills, run them, heal failures, speech-ready replies.",
                 "transport": "stdio", "command": "skillab-router-mcp", "args": [],
                 "env": {"SKILLAB_ROUTER_PROVIDER": "fake"}, "http": {"url": "http://127.0.0.1:8788/mcp"}, "tools": tools}
     (ROOT / "replin.manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

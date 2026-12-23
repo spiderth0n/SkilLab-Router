@@ -33,11 +33,20 @@ class RouteBody(BaseModel):
     pdelay: bool | None = Field(None, description="P-Delay: turn the delay on or off for this request.")
     chain: bool | None = Field(None, description="Run Skimmer then P-Delay before the skill runs.")
     guard: bool | None = Field(None, description="Hallucination Guard: check the finished output against local facts.")
+    polyglot: bool | None = Field(None, description="Polyglot: work on a standardized English prompt and reply in the user's language.")
+    polyglot_chain: bool | None = Field(None, description="Run Polyglot, then Skimmer, then P-Delay.")
+    language: str | None = Field(None, description="Polyglot: the request's language (code or name). Default: detect it.")
 
 
 class HallucinationGuardBody(BaseModel):
     text: str = Field(..., description="The output to check.")
     strict: bool | None = Field(None, description="Flag unverified claims too. Default: the guard's config.")
+
+
+class PolyglotBody(BaseModel):
+    text: str = Field(..., description="The request, in the user's own language.")
+    language: str | None = Field(None, description="Language code or name. Default: detect it.")
+    detect_only: bool = Field(False, description="Only detect the language; no model call.")
 
 
 class SkimmerBody(BaseModel):
@@ -169,7 +178,10 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         try:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
                                 body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
-                                chain=body.chain, guard=body.guard).to_dict()
+                                chain=body.chain, guard=body.guard, polyglot=body.polyglot,
+                                polyglot_chain=body.polyglot_chain, language=body.language).to_dict()
+        except ValueError as exc:  # an unknown Polyglot language
+            raise HTTPException(400, str(exc)) from exc
         except CatalogError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -338,6 +350,24 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import skimmer
 
         return {**skimmer.load_config(), "config_path": str(skimmer.config_path())}
+
+    @app.post("/v1/polyglot", tags=["polyglot"], dependencies=[Depends(auth)])
+    def polyglot_standardize(body: PolyglotBody):
+        """Polyglot: detect the language and build the standardized English prompt and its confirmation. Nothing is routed."""
+        from . import polyglot, polyglotting
+
+        try:
+            res = {"language": polyglot.detect(body.text)} if body.detect_only else polyglotting.standardize(router.provider, body.text, body.language)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**res, "next_options": ["Run it: POST /v1/route with polyglot=true", "Chain it with Skimmer and P-Delay: polyglot_chain=true"]}
+
+    @app.get("/v1/polyglot/config", tags=["polyglot"], dependencies=[Depends(auth)])
+    def polyglot_config():
+        from . import polyglot
+
+        return {**polyglot.load_config(), "config_path": str(polyglot.config_path()),
+                "languages": {c: v[0] for c, v in polyglot.LANGUAGES.items()}}
 
     @app.post("/v1/hallucination-guard", tags=["hallucination-guard"], dependencies=[Depends(auth)])
     def hallucination_guard_check(body: HallucinationGuardBody):

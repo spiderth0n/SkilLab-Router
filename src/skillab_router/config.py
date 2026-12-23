@@ -45,6 +45,7 @@ class RouterConfig:
     malskill: bool = True  # MalSkill pre-execution check; SKILLAB_ROUTER_MALSKILL=0 or --no-malskill turns it off
     operator: str | None = None  # recorded when the operator picks Fix it in chat (SKILLAB_OPERATOR)
     chain_skimmer_pdelay: bool = False  # run Skimmer then P-Delay before skill execution (SKILLAB_CHAIN_SKIMMER_PDELAY=1)
+    chain_polyglot: bool = False  # run Polyglot, then Skimmer, then P-Delay (SKILLAB_CHAIN_POLYGLOT_SKIMMER_PDELAY=1)
 
     @classmethod
     def from_env(cls, **overrides) -> RouterConfig:
@@ -68,6 +69,8 @@ class RouterConfig:
             cfg.malskill = False
         if env.get("SKILLAB_CHAIN_SKIMMER_PDELAY", "").lower() in ("1", "true", "yes", "on"):
             cfg.chain_skimmer_pdelay = True
+        if env.get("SKILLAB_CHAIN_POLYGLOT_SKIMMER_PDELAY", "").lower() in ("1", "true", "yes", "on"):
+            cfg.chain_polyglot = True
         if env.get("SKILLAB_OPERATOR"):
             cfg.operator = env["SKILLAB_OPERATOR"]
         if env.get("SKILLAB_ROUTER_FETCH_SKILL_MD", "").lower() in ("1", "true", "yes"):

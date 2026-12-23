@@ -61,7 +61,7 @@ def test_ved_commands():
 
 
 def test_mcp_once_graph_info_version_demo():
-    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == 1374
+    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == 1375
     assert "classify -- clarify --> clarify" in ok("graph")
     assert json.loads(ok("info"))["engine"] in ("builtin", "langgraph")
     assert ok("version").strip()

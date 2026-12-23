@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,374 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,375 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -92,6 +92,24 @@
           "name": "guard",
           "type": "boolean",
           "description": "Hallucination Guard: check the finished output against local facts",
+          "required": false
+        },
+        {
+          "name": "polyglot",
+          "type": "boolean",
+          "description": "Polyglot: work on a standardized English prompt and reply in the user's language",
+          "required": false
+        },
+        {
+          "name": "polyglot_chain",
+          "type": "boolean",
+          "description": "Run Polyglot, then Skimmer, then P-Delay",
+          "required": false
+        },
+        {
+          "name": "language",
+          "type": "string",
+          "description": "Polyglot: the request's language (code or name) instead of detection",
           "required": false
         }
       ]
@@ -431,6 +449,30 @@
           "name": "profile",
           "type": "object",
           "description": "Optional style-twin profile with personal keyword patterns",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "polyglot",
+      "description": "Polyglot: detect the language of a request, turn it into a standardized English prompt that keeps the user's keywords, and give a confirmation line in the user's language. Routes nothing.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "language",
+          "type": "string",
+          "description": "Language code or name instead of detection",
+          "required": false
+        },
+        {
+          "name": "detect_only",
+          "type": "boolean",
+          "description": "Only detect the language; no model call",
           "required": false
         }
       ]

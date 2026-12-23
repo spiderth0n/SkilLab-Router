@@ -54,6 +54,7 @@ class RouteResult:
     malskill: dict[str, Any] | None = None  # set when MalSkill stopped the skill before it ran
     pacing: dict[str, Any] | None = None  # set when Skimmer and/or P-Delay acted on this request
     hallucination_guard: dict[str, Any] | None = None  # set when Hallucination Guard checked this result
+    polyglot: dict[str, Any] | None = None  # set when Polyglot handled this request
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
@@ -61,6 +62,8 @@ class RouteResult:
             d.pop("pacing", None)  # unchanged shape when neither Skimmer nor P-Delay acted
         if d.get("hallucination_guard") is None:
             d.pop("hallucination_guard", None)  # unchanged shape when the guard is off
+        if d.get("polyglot") is None:
+            d.pop("polyglot", None)  # unchanged shape when Polyglot is off
         return d
 
     @classmethod
@@ -296,7 +299,15 @@ class Router:
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
               runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
-              pdelay: bool | None = None, chain: bool | None = None, guard: bool | None = None) -> RouteResult:
+              pdelay: bool | None = None, chain: bool | None = None, guard: bool | None = None, polyglot: bool | None = None,
+              polyglot_chain: bool | None = None, language: str | None = None) -> RouteResult:
+        poly = None
+        if getattr(self, "_audit_depth", 0) == 0:
+            from . import polyglotting
+
+            poly = polyglotting.begin(self, request, session_id, {"polyglot": polyglot, "polyglot_chain": polyglot_chain, "language": language})
+            request = poly["request"]
+            chain = True if chain is None and poly["chain"] else chain
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime,
@@ -306,9 +317,16 @@ class Router:
         if self._audit_depth == 0:
             self._guard_result(res, guard)
             self._audit_result(res)
+            polyglotting.finish(self, res, poly)
         return res
 
     def resume(self, session_id: str, answer: str) -> RouteResult:
+        poly = None
+        if getattr(self, "_audit_depth", 0) == 0:
+            from . import polyglotting
+
+            poly = polyglotting.begin(self, answer, session_id, {})
+            answer = poly["request"]
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._resume(session_id, answer)
@@ -317,6 +335,7 @@ class Router:
         if self._audit_depth == 0:
             self._guard_result(res, self.sessions.get(session_id).prefs.get("guard"))
             self._audit_result(res)
+            polyglotting.finish(self, res, poly)
         return res
 
     def _guard_result(self, res: RouteResult, opt: bool | None) -> None:
@@ -451,7 +470,7 @@ class Router:
         cls = failure_class or self._guess_class(failure)
         healer = healer_id_for(cls, target.tier)
         req = f"Diagnose the {cls.replace('_', ' ')} failure in the {target.id} skill and propose a patch. Evidence: {failure}"
-        return self.route(req, session_id=session_id, skill=healer, clarify=False,
+        return self.route(req, session_id=session_id, skill=healer, clarify=False, polyglot=False,
                           inputs={"skill_path": target.path, "results_path": results_path or ""})
 
     @staticmethod

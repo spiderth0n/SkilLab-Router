@@ -33,7 +33,10 @@ TOOLS: list[dict[str, Any]] = [
                           "skim": {"type": "boolean", "description": "Skimmer: skim the prompt to the user's keywords before the skill runs"},
                           "pdelay": {"type": "boolean", "description": "P-Delay: turn the delay on or off for this request"},
                           "chain": {"type": "boolean", "description": "Run Skimmer then P-Delay before the skill runs"},
-                          "guard": {"type": "boolean", "description": "Hallucination Guard: check the finished output against local facts"}}, ["request"])},
+                          "guard": {"type": "boolean", "description": "Hallucination Guard: check the finished output against local facts"},
+                          "polyglot": {"type": "boolean", "description": "Polyglot: work on a standardized English prompt and reply in the user's language"},
+                          "polyglot_chain": {"type": "boolean", "description": "Run Polyglot, then Skimmer, then P-Delay"},
+                          "language": {**S, "description": "Polyglot: the request's language (code or name) instead of detection"}}, ["request"])},
     {"name": "ved_ask", "description": "Voice-first variant of route_request for Ved: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
      "inputSchema": _obj({"text": S, "session_id": S}, ["text"])},
     {"name": "resume_session", "description": "Answer the router's pending question (for example which skill to use) and continue.",
@@ -70,6 +73,9 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({})},
     {"name": "skimmer", "description": "Skimmer (Sentinel): skim a prompt down to the user's own keywords, keeping their order and wording and adding no words. Uses personal keyword patterns from a style-twin profile when given. Runs nothing.",
      "inputSchema": _obj({"text": S, "profile": {"type": "object", "description": "Optional style-twin profile with personal keyword patterns"}}, ["text"])},
+    {"name": "polyglot", "description": "Polyglot: detect the language of a request, turn it into a standardized English prompt that keeps the user's keywords, and give a confirmation line in the user's language. Routes nothing.",
+     "inputSchema": _obj({"text": S, "language": {**S, "description": "Language code or name instead of detection"},
+                          "detect_only": {"type": "boolean", "description": "Only detect the language; no model call"}}, ["text"])},
     {"name": "hallucination_guard", "description": "Hallucination Guard (Sentinel): check the claims in an output (skill names, tiers, counts, tools, commands, versions, links) against the local catalog and manifests. Reports each as verified, unverified or conflict, with a pass or flag verdict. Runs nothing and changes nothing.",
      "inputSchema": _obj({"text": S, "strict": {"type": "boolean", "description": "Flag unverified claims too"}}, ["text"])},
     {"name": "p_delay", "description": "P-Delay (Professional Delay): resolve the configurable pause before a skill runs for a tier, skill or request, from tier defaults, per-skill and per-request overrides and the style-twin delay preference. Never waits.",
@@ -99,7 +105,8 @@ class Server:
             return r.route(a["request"], a.get("session_id"), a.get("context", ""), a.get("constraints"), a.get("inputs"),
                            a.get("skill"), a.get("clarify", True), a.get("runtime"),
                            delay_ms=a.get("delay_ms"), skim=a.get("skim"), pdelay=a.get("pdelay"), chain=a.get("chain"),
-                           guard=a.get("guard")).to_dict()
+                           guard=a.get("guard"), polyglot=a.get("polyglot"), polyglot_chain=a.get("polyglot_chain"),
+                           language=a.get("language")).to_dict()
         if name in ("ved_ask", "friday_ask"):  # friday_ask: deprecated alias
             from .ved import VedAdapter
 
@@ -178,6 +185,11 @@ class Server:
             return {**skimmer.skim(a["text"], a.get("profile"), personal=list(cfg.get("personal_keywords") or []),
                                    drop_repeats=bool(cfg.get("drop_repeats", True))),
                     "next_options": ["route_request with skim=true to use it before a skill runs", "route_request with chain=true to add P-Delay"]}
+        if name == "polyglot":
+            from . import polyglot, polyglotting
+
+            res = {"language": polyglot.detect(a["text"])} if a.get("detect_only") else polyglotting.standardize(r.provider, a["text"], a.get("language"))
+            return {**res, "next_options": ["route_request with polyglot=true to run it", "route_request with polyglot_chain=true to add Skimmer and P-Delay"]}
         if name == "hallucination_guard":
             from .guarding import check_text
 

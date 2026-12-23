@@ -65,6 +65,15 @@ def _show(res, as_json: bool, speech_only: bool = False) -> None:
     typer.echo(f"\nSpeech: {res.speech}")
 
 
+def _check_language(value: str | None) -> None:
+    from .polyglot import language_code
+
+    try:
+        language_code(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--language") from exc
+
+
 @app.command()
 def route(request: list[str] = typer.Argument(..., help="The request"),
           session: str = typer.Option(None, "--session", "-s"), context: str = typer.Option("", "--context", "-c"),
@@ -76,11 +85,15 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           delay_ms: float = typer.Option(None, "--delay-ms", help="P-Delay: per-request delay in ms before the skill runs"),
           skim: bool = typer.Option(None, "--skim/--no-skim", help="Skimmer: skim the prompt to your keywords before the skill runs"),
           chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs"),
-          guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts")):
+          guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts"),
+          polyglot: bool = typer.Option(None, "--polyglot/--no-polyglot", help="Polyglot: write in your own language and get the reply in it"),
+          polyglot_chain: bool = typer.Option(None, "--polyglot-chain/--no-polyglot-chain", help="Run Polyglot, then Skimmer, then P-Delay"),
+          language: str = typer.Option(None, "--language", help="Polyglot: the request's language (code or name) instead of detection")):
     """Classify, select, run and check one request."""
+    _check_language(language)
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
                          runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain,
-                         guard=guard)
+                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language)
     _show(res, as_json, speech)
 
 
@@ -103,6 +116,23 @@ def p_delay(action: str = typer.Argument("config", help="config or resolve"), ti
     if prof is not None:
         prof = with_delay_field(prof)
     out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=False if pdelay.switched_off() else True), True)
+
+
+@app.command("polyglot")
+def polyglot_cmd(text: list[str] = typer.Argument(None, help="The request, in your own language"),
+                 language: str = typer.Option(None, "--language", help="Language code or name instead of detection"),
+                 detect: bool = typer.Option(False, "--detect", help="Only detect the language (no model call)"),
+                 show_config: bool = typer.Option(False, "--config", help="Show the Polyglot config instead")):
+    """Polyglot: turn a request in your language into a standardized English prompt (standalone; nothing is routed)."""
+    from . import polyglot as pg
+    from . import polyglotting
+
+    if show_config or not text:
+        out({**pg.load_config(), "config_path": str(pg.config_path()), "languages": {c: v[0] for c, v in pg.LANGUAGES.items()},
+             "next_options": ["Standardize a request: polyglot 'your request'", "Turn Polyglot on: SKILLAB_POLYGLOT=on"]}, True)
+        return
+    _check_language(language)
+    out(pg.detect(" ".join(text)) if detect else polyglotting.standardize(router().provider, " ".join(text), language), True)
 
 
 @app.command("hallucination-guard")
