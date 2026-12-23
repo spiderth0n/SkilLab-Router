@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,375 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,376 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -110,6 +110,12 @@
           "name": "language",
           "type": "string",
           "description": "Polyglot: the request's language (code or name) instead of detection",
+          "required": false
+        },
+        {
+          "name": "balance",
+          "type": "boolean",
+          "description": "Balance: judge this skill with the session's recent ones before it runs",
           "required": false
         }
       ]
@@ -432,8 +438,57 @@
     },
     {
       "name": "style_twin_package",
-      "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
-      "parameters": []
+      "description": "Request a local draft package of the confirmed style-twin selection. Refused when Balance finds the tier mix too far off or when no delay is configured. Nothing is published.",
+      "parameters": [
+        {
+          "name": "delay_ms",
+          "type": "number",
+          "description": "P-Delay value for the package in ms, more than 0; needed unless one is configured",
+          "required": false
+        },
+        {
+          "name": "add_skills",
+          "type": "array",
+          "description": "Library skills to add to the accepted ones",
+          "required": false
+        },
+        {
+          "name": "balance",
+          "type": "object",
+          "description": "Balance settings for this package, for example max_share",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "balance",
+      "description": "Balance: judge the tier mix of a skill combination against the style-twin proficiency vector. Gives a verdict (balanced, flag, refuse or not_judged), a corrective mix and skills that would fill the gap. Runs nothing.",
+      "parameters": [
+        {
+          "name": "skills",
+          "type": "array",
+          "description": "Skill ids to judge together",
+          "required": false
+        },
+        {
+          "name": "mix",
+          "type": "object",
+          "description": "Skills per tier instead of ids, for example coding: 4",
+          "required": false
+        },
+        {
+          "name": "profile",
+          "type": "object",
+          "description": "Modulator output or proficiency vector; default: the loaded one",
+          "required": false
+        },
+        {
+          "name": "overrides",
+          "type": "object",
+          "description": "Balance settings for this check",
+          "required": false
+        }
+      ]
     },
     {
       "name": "skimmer",

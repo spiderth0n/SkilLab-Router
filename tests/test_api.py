@@ -11,7 +11,7 @@ def client(router):
 
 def test_health_info_openapi_and_pwa(client):
     assert client.get("/healthz").json()["ok"]
-    assert client.get("/v1/info").json()["catalog"]["total"] == 1375
+    assert client.get("/v1/info").json()["catalog"]["total"] == 1376
     paths = client.get("/openapi.json").json()["paths"]
     for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/ved", "/mcp"):
         assert p in paths
@@ -59,7 +59,7 @@ def test_mcp_over_http(client):
     assert init.json()["result"]["serverInfo"]["name"] == "skillab-router"
     assert client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
     tools = client.post("/mcp", json=[{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]).json()
-    assert len(tools[0]["result"]["tools"]) == 22
+    assert len(tools[0]["result"]["tools"]) == 23
     assert client.post("/mcp", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
 
 

@@ -30,7 +30,8 @@
   <section><h2>Ranked candidate skills</h2><table id="skills"></table></section>
   <section><h2>Runtime policy</h2><select id="policy"></select></section>
   <section>
-    <button id="confirm">Confirm as shown</button> <button id="save">Save my edits</button> <button id="package">Request local draft package</button>
+    <button id="confirm">Confirm as shown</button> <button id="save">Save my edits</button> <label>Delay before each reply (ms) <input id="delay" type="number" min="1" step="100" style="width:7em"></label>
+    <button id="package">Request local draft package</button>
     <div class="meta" id="msg"></div>
     <h2 style="margin-top:8px">Next options</h2><ul id="next"></ul>
   </section>
@@ -74,7 +75,7 @@
   async function run(fn) { try { const d = await fn(); render(d.ranked_skills ? d : await call("/v1/style-twin/dashboard")); if (d.reason) $("msg").textContent = d.reason; else if (d.note) $("msg").textContent = d.note; } catch (e) { $("msg").textContent = "Error: " + e.message; } }
   $("confirm").onclick = () => run(() => call("/v1/style-twin/review", { confirm: true }));
   $("save").onclick = () => run(() => call("/v1/style-twin/review", edits()));
-  $("package").onclick = async () => { try { const d = await call("/v1/style-twin/package", {}); $("msg").textContent = d.requested ? "Draft requested: " + d.selected_skills.join(", ") + ". " + d.note : d.reason; } catch (e) { $("msg").textContent = "Error: " + e.message; } };
+  $("package").onclick = async () => { try { const d = await call("/v1/style-twin/package", $("delay").value ? { delay_ms: Number($("delay").value) } : {}); $("msg").textContent = d.requested ? "Draft requested: " + d.selected_skills.join(", ") + ". " + d.note : d.reason; } catch (e) { $("msg").textContent = "Error: " + e.message; } };
   run(() => call("/v1/style-twin/dashboard"));
 })();
 </script>

@@ -36,6 +36,20 @@ class RouteBody(BaseModel):
     polyglot: bool | None = Field(None, description="Polyglot: work on a standardized English prompt and reply in the user's language.")
     polyglot_chain: bool | None = Field(None, description="Run Polyglot, then Skimmer, then P-Delay.")
     language: str | None = Field(None, description="Polyglot: the request's language (code or name). Default: detect it.")
+    balance: bool | None = Field(None, description="Balance: judge this skill with the session's recent ones before it runs. Advice only.")
+
+
+class BalanceBody(BaseModel):
+    skills: list[str] = Field([], description="Skill ids to judge together.")
+    mix: dict[str, int] = Field({}, description="Skills per tier, instead of or on top of ids, for example {'coding': 4}.")
+    profile: dict[str, Any] | None = Field(None, description="Style-twin modulator output or proficiency vector. Default: the loaded one.")
+    overrides: dict[str, Any] = Field({}, description="Balance settings for this check, for example {'max_share': 0.9}.")
+
+
+class StyleTwinPackageBody(BaseModel):
+    delay_ms: float | None = Field(None, description="P-Delay value for this package, in ms (more than 0). Needed unless one is configured.")
+    add_skills: list[str] = Field([], description="Library skills to add to the accepted ones, for example to fix the mix.")
+    balance: dict[str, Any] = Field({}, description="Balance settings for this package, for example {'max_share': 0.9}.")
 
 
 class HallucinationGuardBody(BaseModel):
@@ -179,7 +193,8 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
                                 body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
                                 chain=body.chain, guard=body.guard, polyglot=body.polyglot,
-                                polyglot_chain=body.polyglot_chain, language=body.language).to_dict()
+                                polyglot_chain=body.polyglot_chain, language=body.language,
+                                balance=body.balance).to_dict()
         except ValueError as exc:  # an unknown Polyglot language
             raise HTTPException(400, str(exc)) from exc
         except CatalogError as exc:
@@ -328,11 +343,36 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         return REVIEW.consent(body.source_id, body.granted, body.scope_size)
 
     @app.post("/v1/style-twin/package", tags=["style-twin"], dependencies=[Depends(auth)])
-    def style_twin_package():
-        """Request a LOCAL draft package of the confirmed selection (nothing is published)."""
+    def style_twin_package(body: StyleTwinPackageBody | None = None):
+        """Request a LOCAL draft package of the confirmed selection (nothing is published).
+
+        Refused (requested=false) when Balance finds the tier mix too far off, or when no delay is configured."""
         from .styletwin import REVIEW
 
-        return REVIEW.package_request()
+        body = body or StyleTwinPackageBody()
+        return REVIEW.package_request(body.delay_ms, body.add_skills, body.balance, catalog=router.catalog)
+
+    @app.post("/v1/balance", tags=["balance"], dependencies=[Depends(auth)])
+    def balance_check(body: BalanceBody):
+        """Balance: judge the tier mix of a skill combination. Nothing is routed."""
+        from .balancing import check as balance_mix
+
+        try:
+            rep = balance_mix(router.catalog, body.skills, body.mix, body.profile or router._style_profile(), body.overrides)
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**rep, "next_options": ["Check a corrected mix", "Judge the mix before a skill runs: POST /v1/route with balance=true"]}
+
+    @app.get("/v1/balance/config", tags=["balance"], dependencies=[Depends(auth)])
+    def balance_config():
+        from . import balance
+
+        try:
+            return {**balance.load_config(), "config_path": str(balance.config_path())}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     # ------------------------------------------------ Skimmer and P-Delay (independent standalone endpoints)
     @app.post("/v1/skimmer", tags=["skimmer"], dependencies=[Depends(auth)])

@@ -37,7 +37,7 @@ def switched_off() -> bool:
 def load_config(path: str | Path | None = None) -> dict[str, Any]:
     """Effective config: defaults, overlaid by the config file, overlaid by environment variables."""
     cfg: dict[str, Any] = {"enabled": False, "tiers": dict(DEFAULT_TIER_DELAYS_MS), "skills": {},
-                           "max_delay_ms": DEFAULT_MAX_DELAY_MS, "use_style_twin": True}
+                           "max_delay_ms": DEFAULT_MAX_DELAY_MS, "use_style_twin": True, "package_delay_ms": None}
     p = Path(path).expanduser() if path else config_path()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -52,6 +52,7 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
             cfg["skills"].update({str(k): v for k, v in data["skills"].items()})
         if "max_delay_ms" in data:
             cfg["max_delay_ms"] = data["max_delay_ms"]
+        cfg["package_delay_ms"] = data.get("package_delay_ms")
         if isinstance(data.get("use_style_twin"), bool):
             cfg["use_style_twin"] = data["use_style_twin"]
     env = os.environ
@@ -65,6 +66,8 @@ def load_config(path: str | Path | None = None) -> dict[str, Any]:
             cfg["tiers"][tier] = v
     if env.get("SKILLAB_PDELAY_MAX_MS"):
         cfg["max_delay_ms"] = env["SKILLAB_PDELAY_MAX_MS"]
+    if env.get("SKILLAB_PDELAY_PACKAGE_MS"):
+        cfg["package_delay_ms"] = env["SKILLAB_PDELAY_PACKAGE_MS"]
     return cfg
 
 
@@ -132,6 +135,26 @@ def resolve(tier: str | None = None, skill: str | None = None, request_ms: Any =
         choice = (v if v is not None else DEFAULT_TIER_DELAYS_MS.get(tier_key, 0), "tier_default")
     delay = min(choice[0], cap)
     return {"delay_ms": delay, "source": choice[1], "tier": tier_key, "skill": skill}
+
+
+def package_delay(request_ms: Any = None, style_profile: Any = None, config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The delay a style-twin package must carry. Returns {"delay_ms", "source"}; raises ValueError when none is set.
+
+    The delay is what turns installable software into something you work with, so a package never falls back to a tier
+    default: the value comes from the request, the config, or the delay stored in the style-twin profile.
+    """
+    cfg = config or load_config()
+    twin = style_delay_ms(style_profile) if cfg.get("use_style_twin", True) else None
+    for value, source in ((request_ms, "request"), (cfg.get("package_delay_ms"), "config"), (twin, "style_twin")):
+        if value is None:
+            continue
+        cap = _ms(cfg.get("max_delay_ms"))
+        ms = min(_ms(value) or 0, DEFAULT_MAX_DELAY_MS if cap is None else cap)
+        if ms <= 0:
+            raise ValueError(f"a package delay must be more than 0 ms (from {source}: {value!r})")
+        return {"delay_ms": ms, "source": source}
+    raise ValueError("no delay is configured, and a package needs one: pass delay_ms, or set package_delay_ms in the "
+                     "P-Delay config or SKILLAB_PDELAY_PACKAGE_MS")
 
 
 def apply(delay_ms: int, sleeper: Callable[[float], None] = time.sleep) -> int:

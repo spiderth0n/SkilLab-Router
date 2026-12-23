@@ -55,6 +55,7 @@ class RouteResult:
     pacing: dict[str, Any] | None = None  # set when Skimmer and/or P-Delay acted on this request
     hallucination_guard: dict[str, Any] | None = None  # set when Hallucination Guard checked this result
     polyglot: dict[str, Any] | None = None  # set when Polyglot handled this request
+    balance: dict[str, Any] | None = None  # set when Balance judged the skill mix before this skill ran
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
@@ -64,6 +65,8 @@ class RouteResult:
             d.pop("hallucination_guard", None)  # unchanged shape when the guard is off
         if d.get("polyglot") is None:
             d.pop("polyglot", None)  # unchanged shape when Polyglot is off
+        if d.get("balance") is None:
+            d.pop("balance", None)  # unchanged shape when Balance is off
         return d
 
     @classmethod
@@ -300,7 +303,7 @@ class Router:
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
               runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
               pdelay: bool | None = None, chain: bool | None = None, guard: bool | None = None, polyglot: bool | None = None,
-              polyglot_chain: bool | None = None, language: str | None = None) -> RouteResult:
+              polyglot_chain: bool | None = None, language: str | None = None, balance: bool | None = None) -> RouteResult:
         poly = None
         if getattr(self, "_audit_depth", 0) == 0:
             from . import polyglotting
@@ -311,7 +314,7 @@ class Router:
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime,
-                              delay_ms=delay_ms, skim=skim, pdelay=pdelay, chain=chain)
+                              delay_ms=delay_ms, skim=skim, pdelay=pdelay, chain=chain, balance=balance)
         finally:
             self._audit_depth -= 1
         if self._audit_depth == 0:
@@ -397,7 +400,7 @@ class Router:
     def _route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
               runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
-              pdelay: bool | None = None, chain: bool | None = None) -> RouteResult:
+              pdelay: bool | None = None, chain: bool | None = None, balance: bool | None = None) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
             if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
@@ -423,7 +426,7 @@ class Router:
                 return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
                  "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime,
-                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}}
+                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}, "balance_opt": balance}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def _resume(self, session_id: str, answer: str) -> RouteResult:
@@ -470,7 +473,7 @@ class Router:
         cls = failure_class or self._guess_class(failure)
         healer = healer_id_for(cls, target.tier)
         req = f"Diagnose the {cls.replace('_', ' ')} failure in the {target.id} skill and propose a patch. Evidence: {failure}"
-        return self.route(req, session_id=session_id, skill=healer, clarify=False, polyglot=False,
+        return self.route(req, session_id=session_id, skill=healer, clarify=False, polyglot=False, balance=False,
                           inputs={"skill_path": target.path, "results_path": results_path or ""})
 
     @staticmethod
@@ -511,7 +514,8 @@ class Router:
         sess = self.sessions.get(s["session_id"])
         last = sess.last_result or {}
         transient = {"status": None, "output": None, "meta_result": None, "followup": False, "heals": [], "detections": [],
-                     "detections_all": [], "attempt": None, "attempts": 0, "skill_id": None, "result": None, "call": None}
+                     "detections_all": [], "attempt": None, "attempts": 0, "skill_id": None, "result": None, "call": None,
+                     "balance": None}
         return {**transient, "history": sess.history_text(), "last_skill": sess.last_skill,
                 "last_response": (last.get("output") or {}).get("response", ""), "last_result": last or None,
                 "last_request": sess.prefs.get("last_request", "")}
@@ -694,6 +698,9 @@ class Router:
 
     def node_prepare(self, s: dict[str, Any]) -> dict[str, Any]:
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
+        from .balancing import before_run
+
+        balance = before_run(self, s["session_id"], s["request"], skill, s.get("balance_opt"))
         pacing, exec_request = self._pace(s, skill)
         call = self.executor.prepare(skill, exec_request, s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
         if s.get("runtime"):
@@ -701,7 +708,7 @@ class Router:
         block = self.malskill.check(skill)
         if block:  # MalSkill pre-execution check: a malicious skill never runs
             return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block,
-                    "pacing": pacing}
+                    "pacing": pacing, "balance": balance}
         heals, dets = [], []
         if self.config.sentinel:
             det = self.sentinel.preflight(call, skill.tier if skill else None)
@@ -709,7 +716,7 @@ class Router:
                 call, strategy = self.sentinel.repair(det, call, None)
                 dets.append(det.to_dict())
                 heals.append(self.sentinel.record(det, skill, strategy, 0).to_dict())
-        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": [], "pacing": pacing}
+        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": [], "pacing": pacing, "balance": balance}
 
     def node_execute(self, s: dict[str, Any]) -> dict[str, Any]:
         if s.get("malskill_block"):
@@ -769,6 +776,10 @@ class Router:
                 status = "healed" if s.get("heals") else ("ok" if skill else "no_skill")
             if status == "no_skill":
                 notes.append("No skill matched well, so this is a direct answer.")
+        from .balancing import note as balance_note
+
+        if balance_note(s.get("balance")):
+            notes.append(balance_note(s["balance"]))
         output = output or {}
         opts: list[str] = []
         for o in list(output.get("next_options") or []) + (skill.next_options if skill else []):
@@ -796,7 +807,8 @@ class Router:
             sentinel={"enabled": self.config.sentinel, "attempts": s.get("attempts", 0), "detections": s.get("detections_all", []),
                       "heals": s.get("heals", []), "unresolved": s.get("detections", [])},
             notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe(),
-            sandbox=(s.get("attempt") or {}).get("sandbox"), pacing=s.get("pacing") or None)
+            sandbox=(s.get("attempt") or {}).get("sandbox"), pacing=s.get("pacing") or None,
+            balance=s.get("balance"))
         return result.to_dict()
 
     def _malskill_result(self, s: dict[str, Any]) -> dict[str, Any]:

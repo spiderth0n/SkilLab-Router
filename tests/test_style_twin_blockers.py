@@ -46,7 +46,7 @@ def test_http_loads_real_profile_and_package_carries_its_id():
     assert d["profile_source"] == "loaded" and d["profile_id"] == "sp-real00001"
     assert c.get("/v1/style-twin/dashboard").json()["profile_id"] == "sp-real00001"
     c.post("/v1/style-twin/review", json={"accepted": ["commit-craft"]})
-    p = c.post("/v1/style-twin/package").json()
+    p = c.post("/v1/style-twin/package", json={"delay_ms": 800}).json()
     assert p["requested"] and p["profile_id"] == "sp-real00001"
     assert p["style_profile"]["profile_id"] == "sp-real00001"
     loads = [e for e in auditlog.entries() if (e.get("details") or {}).get("step") == "dashboard_load"]

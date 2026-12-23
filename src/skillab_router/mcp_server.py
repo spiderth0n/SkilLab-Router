@@ -36,7 +36,8 @@ TOOLS: list[dict[str, Any]] = [
                           "guard": {"type": "boolean", "description": "Hallucination Guard: check the finished output against local facts"},
                           "polyglot": {"type": "boolean", "description": "Polyglot: work on a standardized English prompt and reply in the user's language"},
                           "polyglot_chain": {"type": "boolean", "description": "Run Polyglot, then Skimmer, then P-Delay"},
-                          "language": {**S, "description": "Polyglot: the request's language (code or name) instead of detection"}}, ["request"])},
+                          "language": {**S, "description": "Polyglot: the request's language (code or name) instead of detection"},
+                          "balance": {"type": "boolean", "description": "Balance: judge this skill with the session's recent ones before it runs"}}, ["request"])},
     {"name": "ved_ask", "description": "Voice-first variant of route_request for Ved: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
      "inputSchema": _obj({"text": S, "session_id": S}, ["text"])},
     {"name": "resume_session", "description": "Answer the router's pending question (for example which skill to use) and continue.",
@@ -69,8 +70,15 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({"accepted": {"type": "array", "items": S}, "rejected": {"type": "array", "items": S},
                           "trait_edits": {"type": "object"}, "runtime_policy": S, "confirm": {"type": "boolean"},
                           "profile": {"type": "object", "description": "Optional modulator output to load before reviewing"}})},
-    {"name": "style_twin_package", "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
-     "inputSchema": _obj({})},
+    {"name": "style_twin_package", "description": "Request a local draft package of the confirmed style-twin selection. Refused when Balance finds the tier mix too far off or when no delay is configured. Nothing is published.",
+     "inputSchema": _obj({"delay_ms": {"type": "number", "description": "P-Delay value for the package in ms, more than 0; needed unless one is configured"},
+                          "add_skills": {"type": "array", "items": S, "description": "Library skills to add to the accepted ones"},
+                          "balance": {"type": "object", "description": "Balance settings for this package, for example max_share"}})},
+    {"name": "balance", "description": "Balance: judge the tier mix of a skill combination against the style-twin proficiency vector. Gives a verdict (balanced, flag, refuse or not_judged), a corrective mix and skills that would fill the gap. Runs nothing.",
+     "inputSchema": _obj({"skills": {"type": "array", "items": S, "description": "Skill ids to judge together"},
+                          "mix": {"type": "object", "description": "Skills per tier instead of ids, for example coding: 4"},
+                          "profile": {"type": "object", "description": "Modulator output or proficiency vector; default: the loaded one"},
+                          "overrides": {"type": "object", "description": "Balance settings for this check"}})},
     {"name": "skimmer", "description": "Skimmer (Sentinel): skim a prompt down to the user's own keywords, keeping their order and wording and adding no words. Uses personal keyword patterns from a style-twin profile when given. Runs nothing.",
      "inputSchema": _obj({"text": S, "profile": {"type": "object", "description": "Optional style-twin profile with personal keyword patterns"}}, ["text"])},
     {"name": "polyglot", "description": "Polyglot: detect the language of a request, turn it into a standardized English prompt that keeps the user's keywords, and give a confirmation line in the user's language. Routes nothing.",
@@ -106,7 +114,7 @@ class Server:
                            a.get("skill"), a.get("clarify", True), a.get("runtime"),
                            delay_ms=a.get("delay_ms"), skim=a.get("skim"), pdelay=a.get("pdelay"), chain=a.get("chain"),
                            guard=a.get("guard"), polyglot=a.get("polyglot"), polyglot_chain=a.get("polyglot_chain"),
-                           language=a.get("language")).to_dict()
+                           language=a.get("language"), balance=a.get("balance")).to_dict()
         if name in ("ved_ask", "friday_ask"):  # friday_ask: deprecated alias
             from .ved import VedAdapter
 
@@ -177,7 +185,12 @@ class Server:
         if name == "style_twin_package":
             from .styletwin import REVIEW
 
-            return REVIEW.package_request()
+            return REVIEW.package_request(a.get("delay_ms"), a.get("add_skills"), a.get("balance"), catalog=r.catalog)
+        if name == "balance":
+            from .balancing import check
+
+            return {**check(r.catalog, a.get("skills"), a.get("mix"), a.get("profile") or r._style_profile(), a.get("overrides")),
+                    "next_options": ["balance with a corrected mix", "route_request with balance=true to judge the mix before a skill runs"]}
         if name == "skimmer":
             from . import skimmer
 

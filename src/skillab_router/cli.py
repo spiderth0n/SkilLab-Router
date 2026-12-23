@@ -88,12 +88,13 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts"),
           polyglot: bool = typer.Option(None, "--polyglot/--no-polyglot", help="Polyglot: write in your own language and get the reply in it"),
           polyglot_chain: bool = typer.Option(None, "--polyglot-chain/--no-polyglot-chain", help="Run Polyglot, then Skimmer, then P-Delay"),
-          language: str = typer.Option(None, "--language", help="Polyglot: the request's language (code or name) instead of detection")):
+          language: str = typer.Option(None, "--language", help="Polyglot: the request's language (code or name) instead of detection"),
+          balance: bool = typer.Option(None, "--balance/--no-balance", help="Balance: judge this skill with the session's recent ones before it runs")):
     """Classify, select, run and check one request."""
     _check_language(language)
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
                          runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain,
-                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language)
+                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language, balance=balance)
     _show(res, as_json, speech)
 
 
@@ -133,6 +134,37 @@ def polyglot_cmd(text: list[str] = typer.Argument(None, help="The request, in yo
         return
     _check_language(language)
     out(pg.detect(" ".join(text)) if detect else polyglotting.standardize(router().provider, " ".join(text), language), True)
+
+
+@app.command("balance")
+def balance_cmd(skills: list[str] = typer.Argument(None, help="Skill ids to judge together"),
+                mix: str = typer.Option(None, "--mix", help="Skills per tier, for example coding=4,handy=1"),
+                profile: str = typer.Option(None, "--profile", help="Modulator output or proficiency vector (JSON). Default: the loaded one"),
+                settings: list[str] = typer.Option(None, "--set", help="Override a setting: name=value (repeatable)"),
+                fail_on_refuse: bool = typer.Option(False, "--fail-on-refuse", help="Exit with code 1 when the verdict is refuse"),
+                show_config: bool = typer.Option(False, "--config", help="Show the Balance config instead")):
+    """Balance: judge the tier mix of a skill combination (standalone; nothing is routed)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import balance
+    from .balancing import check
+    from .catalog import CatalogError
+
+    try:
+        overrides = balance.parse_settings(settings)
+        if show_config or not (skills or mix):
+            out({**balance.load_config(overrides), "config_path": str(balance.config_path()),
+                 "next_options": ["Check a mix: balance --mix coding=4,handy=1", "Turn it on before skills run: SKILLAB_BALANCE=on"]}, True)
+            return
+        prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else router()._style_profile()
+        res = check(router().catalog, skills, balance.parse_mix(mix or ""), prof, overrides)
+    except (CatalogError, OSError, ValueError) as exc:
+        typer.echo(f"error: {exc}")
+        raise typer.Exit(2) from exc
+    out(res, True)
+    if fail_on_refuse and res["verdict"] == "refuse":
+        raise typer.Exit(1)
 
 
 @app.command("hallucination-guard")
@@ -522,7 +554,10 @@ def style_twin(action: str = typer.Argument("show", help="show, load, review, pa
                policy: str = typer.Option(None, "--policy", help="off, suggest-only, apply-with-confirm, auto-apply-in-scope"),
                confirm: bool = typer.Option(False, "--confirm", help="Confirm the profile as shown"),
                profile: str = typer.Option(None, "--profile", help="Modulator output JSON to load first "
-                                           "(python -m styletwin modulate --out profile.json)")):
+                                           "(python -m styletwin modulate --out profile.json)"),
+               delay_ms: float = typer.Option(None, "--delay-ms", help="package: P-Delay value in ms (needed unless one is configured)"),
+               add: str = typer.Option(None, "--add", help="package: comma-separated library skill ids to add to the accepted ones"),
+               settings: list[str] = typer.Option(None, "--balance", help="package: override a Balance setting, name=value (repeatable)")):
     """Style-twin dashboard step: show the style summary, prompting level and ranked skills; confirm or edit.
 
     Loads a real modulator profile with `load --profile FILE` (or --profile on show/review)."""
@@ -564,7 +599,18 @@ def style_twin(action: str = typer.Argument("show", help="show, load, review, pa
             typer.echo(f"error: {exc}")
             raise typer.Exit(2) from exc
     elif action == "package":
-        res = REVIEW.package_request()
+        from .balance import parse_settings
+
+        try:
+            res = REVIEW.package_request(delay_ms, split(add), parse_settings(settings), catalog=router().catalog)
+        except ValueError as exc:
+            typer.echo(f"error: {exc}")
+            raise typer.Exit(2) from exc
+        if not res["requested"]:
+            out(res, True)
+            typer.echo(f"error: {res['reason']}")
+            next_opts(res["next_options"])
+            raise typer.Exit(1)
     else:
         typer.echo("action must be show, load, review, package or reset")
         raise typer.Exit(2)

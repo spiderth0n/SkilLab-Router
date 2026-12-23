@@ -65,7 +65,23 @@ Key events go to the existing local audit log (`auditlog.py`), with new event ty
 
 ## Packaging
 
-`POST /v1/style-twin/package` only records the request and hands off to the hub. The hub writes a local draft;
+Two checks run on every package request, and there is no switch for them. If either fails, nothing is handed off and the
+answer is `requested: false` with the reason (the CLI also exits with code 1).
+
+1. **Balance.** The tier mix of the accepted skills is judged against the profile's proficiency vector. A `refuse` verdict stops
+   the package. Fix the mix by rejecting accepted skills or adding library skills: `add_skills` in the body, `--add` in the CLI.
+   To change a limit for one package, use `"balance": {"max_share": 0.9}` or `--balance max_share=0.9`. The settings are
+   in the [README](../README.md#balance).
+2. **P-Delay.** The package needs a delay above 0 ms: `delay_ms` in the body, `--delay-ms` in the CLI, or a configured one.
+   A tier default does not count. The README's [P-Delay section](../README.md#p-delay-professional-delay) says why.
+
+~~~bash
+skillab-router style-twin package --delay-ms 800 --add meeting-summarization,architecture-decision-record
+~~~
+
+The proficiency scores are still placeholders, so Balance's advice is only as good as that vector. A single accepted skill is not
+a mix and is not judged. `POST /v1/style-twin/package` only records the request and hands off to the hub, with the delay, the tier
+of each skill and the Balance report. The hub writes a local draft;
 nothing is published, no pull request is opened and nothing is imported into SkilLab-SKILLS. Real packaging
 and release stay paused until the owner says otherwise.
 

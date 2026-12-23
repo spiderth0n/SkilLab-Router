@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,375 in
+assistant), works out what the user wants, picks the right skill from the 1,376 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -333,6 +333,7 @@ skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
 skillab-router harness examples/scenarios/*.yaml
 skillab-router graph | info | demo | version
 skillab-router style-twin show|review|package|reset|load [--profile FILE]   style-twin dashboard step (docs/style-twin.md)
+skillab-router balance ID... | --mix coding=4,handy=1   judge a mix of skills (Balance)
 Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
 ~~~
 
@@ -363,12 +364,12 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 22 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 23 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `balance` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
-`profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes no arguments and only requests a
-local draft. See [docs/style-twin.md](docs/style-twin.md).
+`profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes `delay_ms`, `add_skills` and
+`balance` (settings for that package) and only requests a local draft. See [docs/style-twin.md](docs/style-twin.md).
 
 Claude Desktop (`claude_desktop_config.json`):
 
@@ -552,9 +553,12 @@ P-Delay is opt-in, so existing behaviour and timing stay the same until you turn
 | Per request | CLI `route --delay-ms N`, HTTP `POST /v1/route` field `delay_ms`, MCP `route_request` argument `delay_ms`; `pdelay` turns it on or off for one request |
 | Style-twin | a loaded style-twin profile's delay preference (`proficiency_vector.delay_ms`), or one derived from captured timing (median pause before complex answers) |
 | Cap | `max_delay_ms` (default 10000) |
-| Off switch | `SKILLAB_PDELAY=off` wins over every other source |
+| Off switch | `SKILLAB_PDELAY=off` wins over every other source, except in the package step below |
+| Packages | Required, and more than 0. In order: `delay_ms` in the package request (CLI `--delay-ms`), `SKILLAB_PDELAY_PACKAGE_MS`, `package_delay_ms` in the config file, then a delay stored in the style-twin profile. Tier defaults do not count, and `max_delay_ms` still caps the value |
 
 Precedence: global off switch > per request > per skill > style-twin preference > tier default. The delay is applied just before the skill executes.
+
+The delay is a required field in a style-twin package because the pause is what turns installable software into something you work with. Without one, the package step stops with an error.
 
 Standalone: `skillab-router p-delay config`, `skillab-router p-delay resolve --tier coding`, `GET /v1/p-delay/config`, `POST /v1/p-delay/resolve`, MCP tool `p_delay`.
 
@@ -585,6 +589,35 @@ It uses fixed rules, never goes online and never changes or blocks the output. W
 | Ignore | `ignore: ["my-draft-skill"]` in the config file |
 
 Standalone: `skillab-router hallucination-guard "the output" [--strict] [--fail-on-flag]`, `POST /v1/hallucination-guard`, `GET /v1/hallucination-guard/config`, MCP tool `hallucination_guard`.
+
+## Balance
+
+Balance (`balance`, architecture tier in SkilLab-SKILLS) judges the mix of tiers in a set of skills: too much coding, nothing handy, and so on. It turns the style-twin proficiency vector into a target share per tier, compares the skills with it, and answers `balanced`, `flag`, `refuse` or `not_judged` (a single skill is not a mix), with a corrective mix and catalog skills that would fill the gap.
+
+It runs in two places:
+
+- **Before a skill runs (off by default).** The Router runs one skill per request, so the combination is that skill plus up to 5 others this session used recently. Balance only advises here: the reply gets a `balance` report and, when the mix is off, a note. The skill still runs.
+- **When a style-twin package is requested (always on).** A `refuse` verdict stops the package, and `SKILLAB_BALANCE=off` does not change that. See [docs/style-twin.md](docs/style-twin.md#packaging).
+
+**How far to trust it:** Balance only reads the proficiency vector, and the scoring behind that vector is still a placeholder. Its advice is only as good as that vector. Without a loaded profile it uses the tier weights alone, which gives targets of 29% each for handy, coding and architecture and 14% for sentinel.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `flag_skew` | 0.25 | Flag a tier more than 25 points away from its target |
+| `refuse_skew` | 0.40 | Refuse a tier more than 40 points over its target, |
+| `min_excess` | 2 | when it is also at least 2 skills over |
+| `max_share` | 0.80 | Refuse any tier with more than 80% of the skills, whatever the vector says |
+| `min_skills` | 2 | Fewer skills than this are not judged |
+| `window` | 5 | How many recent session skills count with the next one |
+| `floor` | 0.5 | Added to every tier's score, so a score of 0 does not remove a tier |
+| `tier_weights` | sentinel 0.5, others 1 | Pull of each tier on the targets (config file or request only) |
+| `dimensions` | see `balance --config` | Which vector scores feed which tier (config file or request only) |
+
+Set them in the config file (`SKILLAB_BALANCE_CONFIG`, else `~/.skillab/balance.json`), with `SKILLAB_BALANCE_<SETTING>` such as `SKILLAB_BALANCE_MAX_SHARE=0.9`, or for one check or package. The request wins over the env var, and the env var over the file. A bad value is an error, never a silent default.
+
+Turn it on with `SKILLAB_BALANCE=on`, `enabled: true` in the config file, or per request with CLI `route --balance`, HTTP field `balance` or MCP argument `balance`. Code: `src/skillab_router/balance.py` (the math) and `src/skillab_router/balancing.py` (where the Router uses it).
+
+Standalone: `skillab-router balance ID...` or `--mix coding=4,handy=1` (`--set max_share=0.9`, `--fail-on-refuse`), `POST /v1/balance`, `GET /v1/balance/config`, MCP tool `balance`.
 
 ## Polyglot
 

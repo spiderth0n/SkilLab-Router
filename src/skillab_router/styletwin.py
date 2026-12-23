@@ -418,26 +418,64 @@ class StyleTwinReview:
             self._save()
         return self._dashboard()
 
-    def package_request(self) -> dict[str, Any]:
-        """Ask for a LOCAL draft package of the confirmed selection. Nothing is published or imported."""
+    def package_request(self, delay_ms: float | None = None, add_skills: list[str] | None = None,
+                        balance: dict[str, Any] | None = None, catalog: Any = None) -> dict[str, Any]:
+        """Ask for a LOCAL draft package of the confirmed selection. Nothing is published or imported.
+
+        Two checks always run and cannot be switched off: Balance judges the tier mix, and P-Delay needs a delay value.
+        `balance` holds Balance settings for this package only."""
         with self._lock:
             self._sync()
-            return self._package_request()
+            return self._package_request(delay_ms, add_skills, balance, catalog)
 
-    def _package_request(self) -> dict[str, Any]:
+    def _package_request(self, delay_ms: float | None, add_skills: list[str] | None, balance: dict[str, Any] | None,
+                         catalog: Any) -> dict[str, Any]:
         chosen = [c["skill_id"] for c in self.candidates if c["accepted"]]
         if self.review_status == "pending":
             return {"requested": False, "reason": "confirm or edit the profile first", "next_options": self.next_options()}
         if not chosen:
             return {"requested": False, "reason": "no candidate skill accepted", "next_options": self.next_options()}
-        _audit("style_twin_package_requested", "requested", profile_id=self.profile["profile_id"], skills=len(chosen))
+        from . import pdelay
+        from .balancing import check
+        from .catalog import Catalog, CatalogError
+
+        catalog = catalog or Catalog.bundled()
+        chosen = list(dict.fromkeys([*chosen, *(add_skills or [])]))
+        twin = {"style_profile": self.profile, "proficiency_vector": self.vector}
+        problems, fixes, mix, delay = [], [], None, {}
+        try:
+            mix = check(catalog, chosen, profile=twin, overrides=balance)
+            if mix["verdict"] == "refuse":
+                problems.append(mix["summary"])
+                fixes.append("fix the mix: reject some accepted skills or add others with add_skills")
+        except (CatalogError, ValueError) as exc:
+            problems.append(f"Balance could not judge the mix: {exc}")
+            fixes.append("correct the skill ids or the Balance settings")
+        try:
+            delay = pdelay.package_delay(delay_ms, twin)
+        except ValueError as exc:
+            problems.append(f"P-Delay: {exc}")
+            fixes.append("set a delay, for example delay_ms 800")
+        if problems:
+            _audit("style_twin_package_requested", "refused", profile_id=self.profile["profile_id"], skills=len(chosen),
+                   balance=(mix or {}).get("verdict"), delay_set=bool(delay))
+            return {"requested": False, "reason": " ".join(p.rstrip(".") + "." for p in problems), "balance": mix,
+                    "delay_ms": delay.get("delay_ms"), "next_options": fixes}
+        _audit("style_twin_package_requested", "requested", profile_id=self.profile["profile_id"], skills=len(chosen),
+               balance=mix["verdict"], delay_ms=delay["delay_ms"])
         return {
             "requested": True,
             "draft_only": True,
             "profile_source": self.profile_source,
             "profile_id": self.profile["profile_id"],
             "selected_skills": chosen,
+            "skill_tiers": {i: catalog.get(i).tier for i in chosen},
+            "delay_ms": delay["delay_ms"],
+            "delay_source": delay["source"],
+            "balance": mix,
+            "balance_overrides": balance or {},
             "style_profile": self.profile,
+            "proficiency_vector": self.vector,
             "handoff": "SkilLab-hub: skillab-hub style-twin-draft (writes SKILL.md + skill.yaml to a local output dir)",
             "note": "Local draft only: nothing is published, no pull request is opened, nothing is imported into "
                     "SkilLab-SKILLS. Real packaging and release stay paused until the owner says otherwise.",

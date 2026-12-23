@@ -36,7 +36,7 @@ def test_review_edit_package_and_audit():
                                              "trait_edits": {"comments": "few-comments"}}).json()
     assert r["review_status"] == "edited"
     assert {s["skill_id"]: s["accepted"] for s in r["ranked_skills"]}["commit-craft"] is True
-    p = c.post("/v1/style-twin/package").json()
+    p = c.post("/v1/style-twin/package", json={"delay_ms": 800}).json()
     assert p["requested"] and p["draft_only"] and p["selected_skills"] == ["commit-craft"]
     c.post("/v1/style-twin/consent", json={"source_id": "local-git", "granted": False})
     events = [e["event"] for e in auditlog.entries()]
