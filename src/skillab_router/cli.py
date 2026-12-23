@@ -75,10 +75,12 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker, firebox or fake"),
           delay_ms: float = typer.Option(None, "--delay-ms", help="P-Delay: per-request delay in ms before the skill runs"),
           skim: bool = typer.Option(None, "--skim/--no-skim", help="Skimmer: skim the prompt to your keywords before the skill runs"),
-          chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs")):
+          chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs"),
+          guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts")):
     """Classify, select, run and check one request."""
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
-                         runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain)
+                         runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain,
+                         guard=guard)
     _show(res, as_json, speech)
 
 
@@ -101,6 +103,30 @@ def p_delay(action: str = typer.Argument("config", help="config or resolve"), ti
     if prof is not None:
         prof = with_delay_field(prof)
     out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=False if pdelay.switched_off() else True), True)
+
+
+@app.command("hallucination-guard")
+def hallucination_guard(text: list[str] = typer.Argument(None, help="The output to check, or - to read stdin"),
+                        file: str = typer.Option(None, "--file", help="Read the output from a file"),
+                        strict: bool = typer.Option(None, "--strict/--no-strict", help="Flag unverified claims too"),
+                        fail_on_flag: bool = typer.Option(False, "--fail-on-flag", help="Exit with code 1 when the verdict is flag"),
+                        show_config: bool = typer.Option(False, "--config", help="Show the guard config instead")):
+    """Hallucination Guard: check an output's claims against the local catalog and manifests (standalone; nothing is routed)."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from . import hallucination_guard as hg
+    from .guarding import check_text
+
+    if show_config or not (text or file):
+        out({**hg.load_config(), "config_path": str(hg.config_path()),
+             "next_options": ["Check an output: hallucination-guard 'the output'", "Turn the guard on: SKILLAB_HALLUCINATION_GUARD=on"]}, True)
+        return
+    body = _Path(file).expanduser().read_text(encoding="utf-8") if file else (_sys.stdin.read() if text == ["-"] else " ".join(text))
+    res = check_text(router().catalog, body, strict)
+    out(res, True)
+    if fail_on_flag and res["verdict"] == "flag":
+        raise typer.Exit(1)
 
 
 @app.command()

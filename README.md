@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,373 in
+assistant), works out what the user wants, picks the right skill from the 1,374 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -363,8 +363,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 20 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 21 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `hallucination_guard` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes no arguments and only requests a
@@ -569,3 +569,19 @@ Standalone: `skillab-router skimmer "your prompt" [--profile profile.json]`, `PO
 ## Combining Skimmer and P-Delay
 
 The two are independent: neither imports the other. The optional combine layer (`src/skillab_router/pacing.py`) can chain them: Skimmer first, then P-Delay, before the skill executes. Turn the chain on with `SKILLAB_CHAIN_SKIMMER_PDELAY=1`, or per request with CLI `route --chain`, HTTP field `chain` or MCP argument `chain`. When either acted, the route result includes a `pacing` object with the skimmed prompt, kept keywords, the delay, its source and the order.
+
+## Hallucination Guard
+
+Hallucination Guard (`hallucination-guard`, Sentinel tier in SkilLab-SKILLS; not a healer) checks a finished output before it is returned. It finds claims about skill names and ids, tiers, counts, MCP tools, commands, versions, links and known facts, and compares each one with the loaded catalog and this package's own tools, commands and version. Each claim is `verified` (a local source confirms it), `unverified` (no local source covers it) or in `conflict` (a local source contradicts it). Any conflict gives the verdict `flag`, otherwise `pass`; strict mode also flags unverified claims. Code: `src/skillab_router/hallucination_guard.py`, connected to the router by `src/skillab_router/guarding.py`.
+
+It uses fixed rules, never goes online and never changes or blocks the output. When it runs, the route result includes a `hallucination_guard` report; a flag also adds a note and a short spoken warning. It recognises common ways of stating these claims, so a pass means that no conflict was found, not that every sentence is true.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_HALLUCINATION_GUARD=on`, or `enabled: true` in the config file (`SKILLAB_HALLUCINATION_GUARD_CONFIG`, else `~/.skillab/hallucination-guard.json`) |
+| Per request | CLI `route --guard` or `--no-guard`, HTTP `POST /v1/route` field `guard`, MCP `route_request` argument `guard`; wins over the setting above |
+| Strict mode | `SKILLAB_HALLUCINATION_GUARD_STRICT=on` or `strict: true` |
+| Known facts | `facts: {"upload limit": "10 MB"}` in the config file |
+| Ignore | `ignore: ["my-draft-skill"]` in the config file |
+
+Standalone: `skillab-router hallucination-guard "the output" [--strict] [--fail-on-flag]`, `POST /v1/hallucination-guard`, `GET /v1/hallucination-guard/config`, MCP tool `hallucination_guard`.

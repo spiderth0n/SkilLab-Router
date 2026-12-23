@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,373 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,374 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -86,6 +86,12 @@
           "name": "chain",
           "type": "boolean",
           "description": "Run Skimmer then P-Delay before the skill runs",
+          "required": false
+        },
+        {
+          "name": "guard",
+          "type": "boolean",
+          "description": "Hallucination Guard: check the finished output against local facts",
           "required": false
         }
       ]
@@ -425,6 +431,24 @@
           "name": "profile",
           "type": "object",
           "description": "Optional style-twin profile with personal keyword patterns",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "hallucination_guard",
+      "description": "Hallucination Guard (Sentinel): check the claims in an output (skill names, tiers, counts, tools, commands, versions, links) against the local catalog and manifests. Reports each as verified, unverified or conflict, with a pass or flag verdict. Runs nothing and changes nothing.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "strict",
+          "type": "boolean",
+          "description": "Flag unverified claims too",
           "required": false
         }
       ]

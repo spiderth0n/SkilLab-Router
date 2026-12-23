@@ -32,6 +32,12 @@ class RouteBody(BaseModel):
     skim: bool | None = Field(None, description="Skimmer: skim the prompt to the user's keywords before the skill runs.")
     pdelay: bool | None = Field(None, description="P-Delay: turn the delay on or off for this request.")
     chain: bool | None = Field(None, description="Run Skimmer then P-Delay before the skill runs.")
+    guard: bool | None = Field(None, description="Hallucination Guard: check the finished output against local facts.")
+
+
+class HallucinationGuardBody(BaseModel):
+    text: str = Field(..., description="The output to check.")
+    strict: bool | None = Field(None, description="Flag unverified claims too. Default: the guard's config.")
 
 
 class SkimmerBody(BaseModel):
@@ -163,7 +169,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         try:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
                                 body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
-                                chain=body.chain).to_dict()
+                                chain=body.chain, guard=body.guard).to_dict()
         except CatalogError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -332,6 +338,19 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import skimmer
 
         return {**skimmer.load_config(), "config_path": str(skimmer.config_path())}
+
+    @app.post("/v1/hallucination-guard", tags=["hallucination-guard"], dependencies=[Depends(auth)])
+    def hallucination_guard_check(body: HallucinationGuardBody):
+        """Hallucination Guard: check the claims in a text against the local catalog, tools, commands and known facts."""
+        from .guarding import check_text
+
+        return check_text(router.catalog, body.text, body.strict)
+
+    @app.get("/v1/hallucination-guard/config", tags=["hallucination-guard"], dependencies=[Depends(auth)])
+    def hallucination_guard_config():
+        from . import hallucination_guard as hg
+
+        return {**hg.load_config(), "config_path": str(hg.config_path())}
 
     @app.post("/v1/p-delay/resolve", tags=["p-delay"], dependencies=[Depends(auth)])
     def p_delay_resolve(body: PDelayBody):

@@ -21,7 +21,7 @@ from typing import Any
 from .textutil import tokens
 
 TIERS = ("handy", "coding", "architecture", "sentinel")
-NON_HEALER_SENTINELS = frozenset({"audit-log", "skimmer"})  # original sentinel skills that do not heal
+NON_HEALER_SENTINELS = frozenset({"audit-log", "skimmer", "hallucination-guard"})  # original sentinel skills that do not heal
 RAW_BASE = "https://raw.githubusercontent.com/spiderth0n/SkilLab-SKILLS/main/"
 DEFAULT_NEXT = [
     "Refine the result (shorter, more detailed, different tone or format).",
@@ -61,6 +61,7 @@ class Skill:
     required_inputs: list[str] = field(default_factory=list)
     output_required: list[str] = field(default_factory=list)
     failure_modes: list[str] = field(default_factory=list)
+    version: str = ""
     runtime: str = ""  # opt-in sandbox: "firecracker" (skill.yaml "runtime: firecracker" or "sandbox: true")
 
     @classmethod
@@ -94,6 +95,7 @@ class Skill:
             required_inputs=list(ins.get("required") or []),
             output_required=list(outs.get("required") or []),
             failure_modes=[f.get("id", "") if isinstance(f, dict) else str(f) for f in d.get("failure_modes") or []],
+            version=str(d.get("version") or ""),
             runtime=str(d.get("runtime") or ("firecracker" if d.get("sandbox") is True else "")),
         )
 
@@ -306,7 +308,7 @@ class Catalog:
 
     def healers(self) -> list[Skill]:
         # Imported skills that tier_cues() sorts into the sentinel tier (e.g. visual effects) are not healers,
-        # and neither are audit-log (the logging Sentinel) or skimmer (prompt skimming).
+        # and neither are audit-log (the logging Sentinel), skimmer (prompt skimming) or hallucination-guard (claim checks).
         return [s for s in self.skills if s.tier == "sentinel" and s.id not in NON_HEALER_SENTINELS
                 and (s.origin == "original" or "healer" in s.id)]
 

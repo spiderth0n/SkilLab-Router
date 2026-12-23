@@ -315,7 +315,7 @@ def test_mcp_standalone_tools():
     from skillab_router.mcp_server import TOOLS, Server
 
     names = {t["name"] for t in TOOLS}
-    assert {"skimmer", "p_delay"} <= names and len(TOOLS) == 20
+    assert {"skimmer", "p_delay"} <= names and len(TOOLS) == 21
     srv = Server(make_router())
     assert srv.call("skimmer", {"text": REQ})["skimmed"] == "write a cold email to a new sales lead?"
     assert srv.call("p_delay", {"tier": "coding"})["delay_ms"] == 800
