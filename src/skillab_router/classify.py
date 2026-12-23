@@ -245,6 +245,30 @@ def python_code_intent(text: str) -> bool:
     return not toks & (PY_FRAMEWORKS | PLATFORM_WORDS | (OTHER_CODE_LANGUAGES - {"python"}))
 
 
+# Reading or parsing CSV data is general scripting work for the Python engineering skill. Skills that merely
+# mention CSV as an input format (for example org-chart-fetch, whose trigger says "HR, CSV or directory data")
+# otherwise win on the word "csv". Left alone when another language, a data library, a platform, or a
+# CSV-consuming task (an org chart, a chart, an export, a log, a spreadsheet) is named.
+CSV_WORDS = token_set("csv csvs tsv")
+CSV_PARSE_VERBS = token_set("parse parsing parser parsers read reading load loading open opening import importing "
+                            "extract process processing ingest convert")
+CSV_OTHER_TASK = token_set("org organization organisation chart charts diagram hierarchy reporting hr employee "
+                           "employees directory export exports log logs audit spreadsheet excel sheets dashboard "
+                           "plot graph upload database sql table postgres postgresql mysql sqlite mongodb")
+
+
+def csv_parse_intent(text: str) -> bool:
+    """Parsing/reading CSV data, with no other language, data library, platform or CSV-consuming task named."""
+    toks = token_set(text)
+    if not toks & CSV_WORDS:
+        return False
+    if not (toks & CSV_PARSE_VERBS or "python" in toks):
+        return False
+    if toks & DEBUG_REQUEST_WORDS or toks & CSV_OTHER_TASK:
+        return False
+    return not toks & (PY_FRAMEWORKS | PLATFORM_WORDS | (OTHER_CODE_LANGUAGES - {"python"}))
+
+
 def dockerfile_intent(text: str) -> bool:
     """A Dockerfile, Docker image or containerising, with no cloud platform named."""
     toks = token_set(text)
@@ -268,6 +292,8 @@ def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]
         out.append(("diagnosing-bugs", "debug-code"))
     if python_code_intent(text):
         out.append(("python-engineering", "python-code"))
+    if csv_parse_intent(text):
+        out.append(("python-engineering", "csv-parse"))
     if dockerfile_intent(text):
         out.append(("docker-expert", "dockerfile"))
     if pr_review_intent(text):
@@ -374,6 +400,7 @@ class KeywordClassifier:
             leader = hits[0].skill.id
             fitting = {"debug-code": lambda i: "debug" in i or "bug" in i,
                        "python-code": lambda i: i == "python-engineering",
+                       "csv-parse": lambda i: i == "python-engineering",
                        "dockerfile": lambda i: "docker" in i or "container" in i}
             prefs = [(sid, label) for sid, label in prefs
                      if sid == leader or label not in fitting or not fitting[label](leader)]
