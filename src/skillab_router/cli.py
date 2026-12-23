@@ -72,11 +72,54 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           no_clarify: bool = typer.Option(False, "--no-clarify", help="Never stop to ask which skill"),
           as_json: bool = typer.Option(False, "--json"), speech: bool = typer.Option(False, "--speech", help="Print only the speech line"),
           sandbox: bool = typer.Option(False, "--sandbox", help="Run the skill call in a Firecracker microVM (same as --runtime firecracker)"),
-          runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker, firebox or fake")):
+          runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker, firebox or fake"),
+          delay_ms: float = typer.Option(None, "--delay-ms", help="P-Delay: per-request delay in ms before the skill runs"),
+          skim: bool = typer.Option(None, "--skim/--no-skim", help="Skimmer: skim the prompt to your keywords before the skill runs"),
+          chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs")):
     """Classify, select, run and check one request."""
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
-                         runtime=runtime or ("firecracker" if sandbox else None))
+                         runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain)
     _show(res, as_json, speech)
+
+
+@app.command("p-delay")
+def p_delay(action: str = typer.Argument("config", help="config or resolve"), tier: str = typer.Option("handy", "--tier"),
+            skill: str = typer.Option(None, "--skill"), request_ms: float = typer.Option(None, "--request-ms"),
+            profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON")):
+    """P-Delay: show the delay config, or resolve the delay for a tier, skill or request (never waits)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import pdelay
+    from .styletwin_delay import with_delay_field
+
+    if action == "config":
+        out({**pdelay.load_config(), "config_path": str(pdelay.config_path()),
+             "next_options": ["Resolve the delay for a tier: p-delay resolve --tier coding", "Turn P-Delay off: SKILLAB_PDELAY=off"]}, True)
+        return
+    prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else None
+    if prof is not None:
+        prof = with_delay_field(prof)
+    out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=False if pdelay.switched_off() else True), True)
+
+
+@app.command()
+def skimmer(text: list[str] = typer.Argument(None, help="The prompt to skim"),
+            profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON with personal keyword patterns"),
+            show_config: bool = typer.Option(False, "--config", help="Show the Skimmer config instead")):
+    """Skimmer: skim a prompt down to the user's own keywords (standalone; routing is not involved)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import skimmer as sk
+
+    if show_config or not text:
+        out({**sk.load_config(), "config_path": str(sk.config_path()),
+             "next_options": ["Skim a prompt: skimmer 'your prompt'", "Turn Skimmer on: SKILLAB_SKIMMER=on"]}, True)
+        return
+    prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else None
+    cfg = sk.load_config()
+    out(sk.skim(" ".join(text), prof, personal=list(cfg.get("personal_keywords") or [])), True)
 
 
 @app.command()

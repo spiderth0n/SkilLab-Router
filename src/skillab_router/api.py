@@ -28,6 +28,23 @@ class RouteBody(BaseModel):
     skill: str | None = Field(None, description="Force a skill id instead of classifying.")
     clarify: bool = True
     runtime: str | None = Field(None, description="Run the skill call in a sandbox: firecracker (or fake). Default: the skill's own setting.")
+    delay_ms: float | None = Field(None, ge=0, description="P-Delay: per-request delay in ms before the skill runs.")
+    skim: bool | None = Field(None, description="Skimmer: skim the prompt to the user's keywords before the skill runs.")
+    pdelay: bool | None = Field(None, description="P-Delay: turn the delay on or off for this request.")
+    chain: bool | None = Field(None, description="Run Skimmer then P-Delay before the skill runs.")
+
+
+class SkimmerBody(BaseModel):
+    text: str = Field(..., description="The prompt to skim, in the user's own words.")
+    profile: dict[str, Any] | None = Field(None, description="Optional style-twin profile with personal keyword patterns.")
+
+
+class PDelayBody(BaseModel):
+    tier: str = "handy"
+    skill: str | None = None
+    request_ms: float | None = Field(None, ge=0)
+    skill_ms: float | None = Field(None, ge=0)
+    profile: dict[str, Any] | None = Field(None, description="Optional style-twin profile with a delay preference.")
 
 
 class ResumeBody(BaseModel):
@@ -145,7 +162,8 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     def route(body: RouteBody):
         try:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
-                                body.runtime).to_dict()
+                                body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
+                                chain=body.chain).to_dict()
         except CatalogError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -297,6 +315,39 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from .styletwin import REVIEW
 
         return REVIEW.package_request()
+
+    # ------------------------------------------------ Skimmer and P-Delay (independent standalone endpoints)
+    @app.post("/v1/skimmer", tags=["skimmer"], dependencies=[Depends(auth)])
+    def skimmer_skim(body: SkimmerBody):
+        """Skimmer: skim a prompt down to the user's own keywords."""
+        from . import skimmer
+
+        cfg = skimmer.load_config()
+        return {**skimmer.skim(body.text, body.profile, personal=list(cfg.get("personal_keywords") or []),
+                               drop_repeats=bool(cfg.get("drop_repeats", True))),
+                "next_options": ["Run it before a skill: POST /v1/route with skim=true", "Combine with P-Delay: chain=true"]}
+
+    @app.get("/v1/skimmer/config", tags=["skimmer"], dependencies=[Depends(auth)])
+    def skimmer_config():
+        from . import skimmer
+
+        return {**skimmer.load_config(), "config_path": str(skimmer.config_path())}
+
+    @app.post("/v1/p-delay/resolve", tags=["p-delay"], dependencies=[Depends(auth)])
+    def p_delay_resolve(body: PDelayBody):
+        """P-Delay: resolve the delay for a tier, skill or request, without waiting."""
+        from . import pdelay
+        from .styletwin_delay import with_delay_field
+
+        prof = with_delay_field(body.profile) if body.profile else None
+        return {**pdelay.resolve(body.tier, body.skill, body.request_ms, body.skill_ms, prof, enabled=False if pdelay.switched_off() else True),
+                "next_options": ["Apply it on a request: POST /v1/route with delay_ms", "Turn P-Delay off: SKILLAB_PDELAY=off"]}
+
+    @app.get("/v1/p-delay/config", tags=["p-delay"], dependencies=[Depends(auth)])
+    def p_delay_config():
+        from . import pdelay
+
+        return {**pdelay.load_config(), "config_path": str(pdelay.config_path())}
 
     @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):

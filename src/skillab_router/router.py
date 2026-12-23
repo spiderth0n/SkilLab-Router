@@ -52,9 +52,13 @@ class RouteResult:
     version: str = __version__
     sandbox: dict[str, Any] | None = None  # set when the skill call ran in a runtime (e.g. a Firecracker microVM)
     malskill: dict[str, Any] | None = None  # set when MalSkill stopped the skill before it ran
+    pacing: dict[str, Any] | None = None  # set when Skimmer and/or P-Delay acted on this request
 
     def to_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        d = dict(self.__dict__)
+        if d.get("pacing") is None:
+            d.pop("pacing", None)  # unchanged shape when neither Skimmer nor P-Delay acted
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> RouteResult:
@@ -81,6 +85,9 @@ class Router:
         self.quarantined = apply_quarantine(self.catalog)  # quarantined skills are never routed or run
         self.malskill = MalSkillGate(self.catalog, cfg.malskill)
         self.executor = SkillExecutor(self.catalog, self.provider)
+        import time as _time
+
+        self.sleeper = _time.sleep  # P-Delay waits through this; tests inject a recorder
         state_dir = cfg.state_dir if cfg.persist_sessions else None
         self.sentinel = Sentinel(self.catalog, cfg.context_budget_tokens,
                                  ProposalQueue(state_dir / "sentinel" / "unclassified.jsonl" if state_dir else None))
@@ -285,10 +292,12 @@ class Router:
 
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
-              runtime: str | None = None) -> RouteResult:
+              runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
+              pdelay: bool | None = None, chain: bool | None = None) -> RouteResult:
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
-            res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime)
+            res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime,
+                              delay_ms=delay_ms, skim=skim, pdelay=pdelay, chain=chain)
         finally:
             self._audit_depth -= 1
         if self._audit_depth == 0:
@@ -351,7 +360,8 @@ class Router:
 
     def _route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
-              runtime: str | None = None) -> RouteResult:
+              runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
+              pdelay: bool | None = None, chain: bool | None = None) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
             if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
@@ -376,7 +386,8 @@ class Router:
             if acted is not None:
                 return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
-                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime}
+                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime,
+                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def _resume(self, session_id: str, answer: str) -> RouteResult:
@@ -575,14 +586,86 @@ class Router:
     def after_clarify(self, s: dict[str, Any]) -> str:
         return "respond" if s.get("status") == "cancelled" else "prepare"
 
+    def _style_profile(self) -> dict[str, Any] | None:
+        """The loaded style-twin profile (never the built-in sample), or None."""
+        try:
+            from .styletwin import REVIEW
+
+            REVIEW._sync()
+            if REVIEW.profile_source != "loaded":
+                return None
+            return {"style_profile": REVIEW.profile, "proficiency_vector": REVIEW.vector}
+        except Exception:  # noqa: BLE001 - style-twin is optional
+            return None
+
+    def _pace(self, s: dict[str, Any], skill: Any) -> tuple[dict[str, Any] | None, str]:
+        """Skimmer and P-Delay, just before the skill call is prepared and executed.
+
+        Routing has already happened on the original request. Skimmer (opt-in) skims the request that goes into
+        the skill call; P-Delay waits its configured delay. With the chain flag, Skimmer runs first, then P-Delay.
+        """
+        from .pacing import plan
+
+        opts = s.get("pacing_opts") or {}
+        p = plan(opts, chain_default=self.config.chain_skimmer_pdelay)
+        request = s["request"]
+        info: dict[str, Any] = {}
+        if p["skim"]:
+            from . import skimmer
+
+            profile = self._style_profile()
+            cfg = skimmer.load_config()
+            res = skimmer.skim(request, profile, personal=list(cfg.get("personal_keywords") or []),
+                               drop_repeats=bool(cfg.get("drop_repeats", True)))
+            if res["skimmed"]:
+                request = res["skimmed"]
+            info["skimmer"] = {"original": res["original"], "skimmed": request, "keywords": res["keywords"],
+                               "removed": res["removed"], "personal_kept": res["personal_kept"],
+                               "style_twin_patterns": bool(skimmer.personal_patterns(profile))}
+        if p["delay"]:
+            from . import pdelay
+
+            profile = self._style_profile()
+            style_ms = self._style_delay(profile)
+            tier = skill.tier if skill is not None else None
+            on = opts.get("pdelay")
+            if on is None and pdelay.switched_off():
+                on = False  # the explicit global off switch wins over per-request values
+            elif on is None and (opts.get("delay_ms") is not None or p["chain"]):
+                on = True  # a per-request delay or the chain turns P-Delay on for this request
+            r = pdelay.resolve(tier, skill.id if skill is not None else None, opts.get("delay_ms"), None,
+                               {"delay_ms": style_ms} if style_ms is not None else None, enabled=on)
+            applied = pdelay.apply(r["delay_ms"], self.sleeper)
+            info["p_delay"] = {**r, "applied_ms": applied}
+        if info:
+            info["chain"] = bool(p["skim"] and p["delay"] and p["chain"])
+            info["order"] = [k for k in ("skimmer", "p_delay") if k in info]
+        return (info or None), request
+
+    @staticmethod
+    def _style_delay(profile: dict[str, Any] | None) -> int | None:
+        if not profile:
+            return None
+        from . import pdelay
+
+        v = pdelay.style_delay_ms(profile)
+        if v is not None:
+            return v
+        # derive from captured timing metadata if the profile carries it
+        from .styletwin_delay import derive_delay_ms
+
+        return derive_delay_ms(profile)
+
     def node_prepare(self, s: dict[str, Any]) -> dict[str, Any]:
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
-        call = self.executor.prepare(skill, s["request"], s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
+        pacing, exec_request = self._pace(s, skill)
+        call = self.executor.prepare(skill, exec_request, s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
         if s.get("runtime"):
             call.runtime = s["runtime"]
         block = self.malskill.check(skill)
         if block:  # MalSkill pre-execution check: a malicious skill never runs
-            return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block}
+            return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block,
+                    "pacing": pacing}
         heals, dets = [], []
         if self.config.sentinel:
             det = self.sentinel.preflight(call, skill.tier if skill else None)
@@ -590,7 +673,7 @@ class Router:
                 call, strategy = self.sentinel.repair(det, call, None)
                 dets.append(det.to_dict())
                 heals.append(self.sentinel.record(det, skill, strategy, 0).to_dict())
-        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": []}
+        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": [], "pacing": pacing}
 
     def node_execute(self, s: dict[str, Any]) -> dict[str, Any]:
         if s.get("malskill_block"):
@@ -677,7 +760,7 @@ class Router:
             sentinel={"enabled": self.config.sentinel, "attempts": s.get("attempts", 0), "detections": s.get("detections_all", []),
                       "heals": s.get("heals", []), "unresolved": s.get("detections", [])},
             notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe(),
-            sandbox=(s.get("attempt") or {}).get("sandbox"))
+            sandbox=(s.get("attempt") or {}).get("sandbox"), pacing=s.get("pacing") or None)
         return result.to_dict()
 
     def _malskill_result(self, s: dict[str, Any]) -> dict[str, Any]:

@@ -11,7 +11,7 @@ def client(router):
 
 def test_health_info_openapi_and_pwa(client):
     assert client.get("/healthz").json()["ok"]
-    assert client.get("/v1/info").json()["catalog"]["total"] == 1371
+    assert client.get("/v1/info").json()["catalog"]["total"] == 1373
     paths = client.get("/openapi.json").json()["paths"]
     for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/ved", "/mcp"):
         assert p in paths
@@ -37,7 +37,7 @@ def test_route_resume_and_session(client):
 def test_catalog_and_sentinel_endpoints(client):
     assert client.post("/v1/classify", json={"request": "postmortem"}).json()["skill_id"] == "postmortem"
     assert client.get("/v1/skills", params={"q": "kubernetes", "limit": 3}).json()["count"] == 3
-    assert client.get("/v1/skills", params={"tier": "sentinel", "limit": 100}).json()["count"] == 22
+    assert client.get("/v1/skills", params={"tier": "sentinel", "limit": 100}).json()["count"] == 23
     assert client.get("/v1/skills/postmortem").json()["id"] == "postmortem"
     assert client.get("/v1/skills/missing").status_code == 404
     assert len(client.get("/v1/healers").json()["healers"]) == 14
@@ -59,7 +59,7 @@ def test_mcp_over_http(client):
     assert init.json()["result"]["serverInfo"]["name"] == "skillab-router"
     assert client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
     tools = client.post("/mcp", json=[{"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]).json()
-    assert len(tools[0]["result"]["tools"]) == 18
+    assert len(tools[0]["result"]["tools"]) == 20
     assert client.post("/mcp", content=b"not json", headers={"content-type": "application/json"}).status_code == 400
 
 

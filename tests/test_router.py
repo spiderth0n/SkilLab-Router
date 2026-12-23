@@ -148,7 +148,7 @@ def test_sessions_persist_across_instances(catalog, tmp_path):
 
 def test_info_and_search(router):
     info = router.info()
-    assert info["catalog"]["total"] == 1371 and info["provider"]["offline"]
+    assert info["catalog"]["total"] == 1373 and info["provider"]["offline"]
     assert router.search("postmortem")[0]["id"] == "postmortem"
     assert router.get_skill("postmortem")["id"] == "postmortem"
 

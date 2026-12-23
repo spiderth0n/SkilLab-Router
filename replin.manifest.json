@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,371 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,373 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -62,6 +62,30 @@
           "name": "runtime",
           "type": "string",
           "description": "Sandbox the skill call: firecracker (Linux+KVM) or fake",
+          "required": false
+        },
+        {
+          "name": "delay_ms",
+          "type": "number",
+          "description": "P-Delay: per-request delay in ms before the skill runs",
+          "required": false
+        },
+        {
+          "name": "skim",
+          "type": "boolean",
+          "description": "Skimmer: skim the prompt to the user's keywords before the skill runs",
+          "required": false
+        },
+        {
+          "name": "pdelay",
+          "type": "boolean",
+          "description": "P-Delay: turn the delay on or off for this request",
+          "required": false
+        },
+        {
+          "name": "chain",
+          "type": "boolean",
+          "description": "Run Skimmer then P-Delay before the skill runs",
           "required": false
         }
       ]
@@ -264,52 +288,6 @@
       ]
     },
     {
-      "name": "style_twin_dashboard",
-      "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts (sample data in this skeleton).",
-      "parameters": []
-    },
-    {
-      "name": "style_twin_review",
-      "description": "Confirm or edit the style-twin profile before packaging: accept or reject candidate skills, edit traits, set the runtime policy.",
-      "parameters": [
-        {
-          "name": "accepted",
-          "type": "array",
-          "description": "accepted",
-          "required": false
-        },
-        {
-          "name": "rejected",
-          "type": "array",
-          "description": "rejected",
-          "required": false
-        },
-        {
-          "name": "trait_edits",
-          "type": "object",
-          "description": "trait_edits",
-          "required": false
-        },
-        {
-          "name": "runtime_policy",
-          "type": "string",
-          "description": "runtime_policy",
-          "required": false
-        },
-        {
-          "name": "confirm",
-          "type": "boolean",
-          "description": "confirm",
-          "required": false
-        }
-      ]
-    },
-    {
-      "name": "style_twin_package",
-      "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
-      "parameters": []
-    },
-    {
       "name": "audit_log_query",
       "description": "Query the local audit log (audit-log Sentinel): routing decisions, MalSkill verdicts, skill executions, heal attempts and outcomes, quarantines. Filter by event, skill, outcome, source, time or text; format json or csv. Logs stay on this machine.",
       "parameters": [
@@ -373,6 +351,119 @@
       "name": "audit_log_verify",
       "description": "Check the local audit log's hash chain and report any edited, removed or reordered entries.",
       "parameters": []
+    },
+    {
+      "name": "style_twin_dashboard",
+      "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts, and whether the loaded modulator profile or the built-in sample is in use.",
+      "parameters": [
+        {
+          "name": "profile",
+          "type": "object",
+          "description": "Optional modulator output to load (python -m styletwin modulate --out profile.json)",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "style_twin_review",
+      "description": "Confirm or edit the style-twin profile before packaging: accept or reject candidate skills, edit traits, set the runtime policy.",
+      "parameters": [
+        {
+          "name": "accepted",
+          "type": "array",
+          "description": "accepted",
+          "required": false
+        },
+        {
+          "name": "rejected",
+          "type": "array",
+          "description": "rejected",
+          "required": false
+        },
+        {
+          "name": "trait_edits",
+          "type": "object",
+          "description": "trait_edits",
+          "required": false
+        },
+        {
+          "name": "runtime_policy",
+          "type": "string",
+          "description": "runtime_policy",
+          "required": false
+        },
+        {
+          "name": "confirm",
+          "type": "boolean",
+          "description": "confirm",
+          "required": false
+        },
+        {
+          "name": "profile",
+          "type": "object",
+          "description": "Optional modulator output to load before reviewing",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "style_twin_package",
+      "description": "Request a local draft package of the confirmed style-twin selection. Nothing is published.",
+      "parameters": []
+    },
+    {
+      "name": "skimmer",
+      "description": "Skimmer (Sentinel): skim a prompt down to the user's own keywords, keeping their order and wording and adding no words. Uses personal keyword patterns from a style-twin profile when given. Runs nothing.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "profile",
+          "type": "object",
+          "description": "Optional style-twin profile with personal keyword patterns",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "p_delay",
+      "description": "P-Delay (Professional Delay): resolve the configurable pause before a skill runs for a tier, skill or request, from tier defaults, per-skill and per-request overrides and the style-twin delay preference. Never waits.",
+      "parameters": [
+        {
+          "name": "tier",
+          "type": "string",
+          "description": "handy, coding, architecture or sentinel",
+          "required": false
+        },
+        {
+          "name": "skill",
+          "type": "string",
+          "description": "skill",
+          "required": false
+        },
+        {
+          "name": "request_ms",
+          "type": "number",
+          "description": "request_ms",
+          "required": false
+        },
+        {
+          "name": "skill_ms",
+          "type": "number",
+          "description": "skill_ms",
+          "required": false
+        },
+        {
+          "name": "profile",
+          "type": "object",
+          "description": "Optional style-twin profile with a delay preference",
+          "required": false
+        }
+      ]
     },
     {
       "name": "router_info",

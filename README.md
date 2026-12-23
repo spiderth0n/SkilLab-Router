@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 **SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,371 in
+assistant), works out what the user wants, picks the right skill from the 1,373 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -363,8 +363,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 18 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review` and `style_twin_package`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 20 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes no arguments and only requests a
@@ -533,3 +533,39 @@ Apache-2.0, and this repo contains none of its code.
 
 The source code is [MIT](LICENSE). End users of built, packaged or hosted distributions (for example Replin plugins) are also
 covered by the [EULA](EULA.md). Third-party notices are in [NOTICE](NOTICE).
+
+## P-Delay (Professional Delay)
+
+P-Delay (`p-delay`, handy tier in SkilLab-SKILLS) adds a configurable pause before a skill runs. Three benefits:
+
+1. **Perceived significance.** A reply that arrives after a short, considered pause tends to read as more deliberate.
+2. **Pacing when busy.** When the system is busy, a short pause makes the gap before a reply read as natural.
+3. **Throttle and backpressure.** The pause spreads out bursts of requests, which helps avoid quota or rate-limit exhaustion. The delay does not restore tokens; it only paces the rate of requests.
+
+P-Delay is opt-in, so existing behaviour and timing stay the same until you turn it on. Code: `src/skillab_router/pdelay.py`.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `enabled: true` in the config file (`SKILLAB_PDELAY_CONFIG`, else `~/.skillab/p-delay.json`), `SKILLAB_PDELAY=on`, or per request |
+| Tier defaults | handy 400 ms, coding 800 ms, architecture 1500 ms, sentinel 1500 ms; change with `tiers` in the config file or `SKILLAB_PDELAY_<TIER>_MS` |
+| Per skill | `skills: {"<skill-id>": ms}` in the config file |
+| Per request | CLI `route --delay-ms N`, HTTP `POST /v1/route` field `delay_ms`, MCP `route_request` argument `delay_ms`; `pdelay` turns it on or off for one request |
+| Style-twin | a loaded style-twin profile's delay preference (`proficiency_vector.delay_ms`), or one derived from captured timing (median pause before complex answers) |
+| Cap | `max_delay_ms` (default 10000) |
+| Off switch | `SKILLAB_PDELAY=off` wins over every other source |
+
+Precedence: global off switch > per request > per skill > style-twin preference > tier default. The delay is applied just before the skill executes.
+
+Standalone: `skillab-router p-delay config`, `skillab-router p-delay resolve --tier coding`, `GET /v1/p-delay/config`, `POST /v1/p-delay/resolve`, MCP tool `p_delay`.
+
+## Skimmer
+
+Skimmer (`skimmer`, Sentinel tier in SkilLab-SKILLS; not a healer) skims the incoming prompt down to the keywords the user actually used. It removes only filler (greetings, pleasantries, polite openers and exact repeats of an earlier phrase), keeps every content keyword in the user's order and wording, adds no words and is deterministic. Quoted text, code, identifiers, numbers and non-English words are kept as written. When a loaded style-twin profile carries the user's personal keyword patterns (`personal_keywords` or `keyword_patterns`), words matching them are always kept. Code: `src/skillab_router/skimmer.py`.
+
+Skimmer is opt-in: `SKILLAB_SKIMMER=on`, `enabled: true` in its config file (`SKILLAB_SKIMMER_CONFIG`, else `~/.skillab/skimmer.json`), or per request with CLI `route --skim`, HTTP field `skim` or MCP argument `skim`. Routing always uses the original request; the skimmed prompt is used for the skill call only.
+
+Standalone: `skillab-router skimmer "your prompt" [--profile profile.json]`, `POST /v1/skimmer`, `GET /v1/skimmer/config`, MCP tool `skimmer`.
+
+## Combining Skimmer and P-Delay
+
+The two are independent: neither imports the other. The optional combine layer (`src/skillab_router/pacing.py`) can chain them: Skimmer first, then P-Delay, before the skill executes. Turn the chain on with `SKILLAB_CHAIN_SKIMMER_PDELAY=1`, or per request with CLI `route --chain`, HTTP field `chain` or MCP argument `chain`. When either acted, the route result includes a `pacing` object with the skimmed prompt, kept keywords, the delay, its source and the order.
