@@ -332,6 +332,7 @@ skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
 skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
 skillab-router harness examples/scenarios/*.yaml
 skillab-router graph | info | demo | version
+skillab-router style-twin show|review|package|reset|load [--profile FILE]   style-twin dashboard step (docs/style-twin.md)
 Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
 ~~~
 
@@ -362,8 +363,12 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 15 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query` and `audit_log_verify`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 18 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review` and `style_twin_package`.
+
+The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
+`profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes no arguments and only requests a
+local draft. See [docs/style-twin.md](docs/style-twin.md).
 
 Claude Desktop (`claude_desktop_config.json`):
 
