@@ -6,7 +6,7 @@ No stored token: run this from a machine where 'gh auth status' shows the 'proje
 
 What it does (idempotent):
   1. Reads the latest completed SkilLab-Router nightly.yml run on main -> Passing / Failing / Stale (older than 26 h).
-  2. Reads the latest completed SkilLab-SKILLS golden-gate.yml run on main -> Passing / Failing (if the workflow exists).
+  2. Reads the latest completed SkilLab-SKILLS qg.yml run on main -> Passing / Failing (if the workflow exists).
   3. Makes sure Project 2 has a single-select field "Quality gate" (Passing, Failing, Stale).
   4. Makes sure the draft items "Nightly real-provider status" and "Golden-set gate status" exist, refreshes their
      body (status, run link, time) and sets their "Quality gate" value.
@@ -34,7 +34,7 @@ MAX_AGE_H = 26
 REPOS = ("SkilLab-Router", "SkilLab-SKILLS", "SkilLab-test", "SkilLab-hub")
 TRACKERS = (
     {"title": "Nightly real-provider status", "repo": "SkilLab-Router", "workflow": "nightly.yml", "max_age_h": MAX_AGE_H},
-    {"title": "Golden-set gate status", "repo": "SkilLab-SKILLS", "workflow": "golden-gate.yml", "max_age_h": None},
+    {"title": "Golden-set gate status", "repo": "SkilLab-SKILLS", "workflow": "qg.yml", "max_age_h": None},
 )
 
 

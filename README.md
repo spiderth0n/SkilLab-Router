@@ -458,7 +458,7 @@ SkilLab-SKILLS, SkilLab-test and SkilLab-hub. This section is the project-level 
 | Nightly real-provider tests | [`nightly.yml`](.github/workflows/nightly.yml), every night and on demand | (turned into a check by the next row) |
 | `nightly-gate / status` | every PR and push, in all four repos | all four repos |
 | `Ollama smoke (real tiny model)` | SkilLab-Router PRs and pushes | SkilLab-Router |
-| `golden-gate` | SkilLab-SKILLS PRs and pushes | SkilLab-SKILLS |
+| `qg` (QG, Quality Gate) | SkilLab-SKILLS PRs and pushes | SkilLab-SKILLS |
 | CI matrix (`test (...)` / `<os> / py<ver>`) | every PR and push | each repo |
 
 **Why there is a `nightly-gate` check.** A scheduled workflow runs on `main` on a timer, not on a pull request's commit,
@@ -489,7 +489,7 @@ python tools/project/sync_board.py --dry-run   # show what would change
 python tools/project/sync_board.py             # apply; idempotent; prints a one-line summary
 ~~~
 
-The script reads the latest `nightly.yml` run on SkilLab-Router's main and the latest `golden-gate.yml` run on
+The script reads the latest `nightly.yml` run on SkilLab-Router's main and the latest `qg.yml` run on
 SkilLab-SKILLS' main. It sets "Quality gate" on the two tracking items and adds every open `nightly-failure` issue from
 the four repos to the project as Failing. If a token is approved later, a classic PAT with only the `project` scope
 could run the same script from a scheduled workflow.
