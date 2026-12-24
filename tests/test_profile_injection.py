@@ -101,6 +101,10 @@ def test_hallucination_fix_over_cli_http_and_mcp(tmp_path):
 
 
 def test_hallucination_fix_takes_plain_sentences(tmp_path):
+    from typer.testing import CliRunner
+
+    from skillab_router.cli import app
+
     f = tmp_path / "r.json"
     f.write_text(json.dumps({"answers": ["I keep a ledger."], "questions": ["Do you like your ledger?"], "seed": {"personal_keywords": ["ledger", "Salesforce"]}}))
     res = CliRunner().invoke(app, ["hallucination-fix", str(f)])
