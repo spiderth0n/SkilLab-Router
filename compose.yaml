@@ -11,7 +11,7 @@ services:
       - path: .env
         required: false
     environment:
-      SKILLAB_ROUTER_TOKEN: ${SKILLAB_ROUTER_TOKEN:-}
+      SKILLAB_ROUTER_KEY: ${SKILLAB_ROUTER_KEY:-${SKILLAB_ROUTER_TOKEN:-}}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       # SKILLAB_SKILLS_PATH: /skills          # full SKILL.md text: uncomment with the volume below
     volumes:

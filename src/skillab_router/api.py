@@ -1,12 +1,12 @@
 """HTTP API (FastAPI, OpenAPI at /docs and /openapi.json), the MCP-over-HTTP endpoint and the PWA.
 
     skillab-router serve --host 127.0.0.1 --port 8788
-Set SKILLAB_ROUTER_TOKEN to require "Authorization: Bearer <token>" on /v1/* and /mcp.
+Set SKILLAB_ROUTER_KEY (or the older SKILLAB_ROUTER_TOKEN, or [server] key in the config file) to require
+"Authorization: Bearer <key>" on /v1/* and /mcp. See auth.py.
 """
 
 from __future__ import annotations
 
-import os
 from importlib import resources
 from typing import Any
 
@@ -151,7 +151,10 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from .router import Router
 
         router = Router(RouterConfig.from_env())
-    token = token if token is not None else os.environ.get("SKILLAB_ROUTER_TOKEN") or None
+    from .auth import check_bearer, resolve_key, warn_if_open
+
+    token, _source = resolve_key(token)
+    warn_if_open(token, "HTTP API and /mcp")
     mcp = Server(router)
     app = FastAPI(title="SkilLab-Router", version=__version__,
                   description="SPEEK's nervous system: classify a request, pick a SkilLab skill, run it, heal failures, "
@@ -159,7 +162,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     app.state.router = router
 
     def auth(request: Request) -> None:
-        if token and request.headers.get("authorization", "") != f"Bearer {token}":
+        if token and not check_bearer(request.headers.get("authorization", ""), token):
             raise HTTPException(status_code=401, detail="missing or wrong bearer token")
 
     web = resources.files("skillab_router").joinpath("web")

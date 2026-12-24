@@ -253,6 +253,10 @@ class Server:
 def serve(server: Server | None = None, stdin: TextIO | None = None, stdout: TextIO | None = None) -> None:
     server = server or Server()
     stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
+    # stdio itself is a local pipe started by the client, so there is no header to check; the key guards /mcp.
+    from .auth import resolve_key, warn_if_open
+
+    warn_if_open(resolve_key()[0], "MCP server")
     for line in stdin:
         line = line.strip()
         if not line:

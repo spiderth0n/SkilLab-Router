@@ -345,7 +345,12 @@ Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
 ## HTTP API
 
 `skillab-router serve` starts FastAPI on 127.0.0.1:8788, with interactive docs at `/docs` and the schema at `/openapi.json`.
-Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*` and `/mcp`.
+Set `SKILLAB_ROUTER_KEY` to require `Authorization: Bearer <key>` on `/v1/*` and `/mcp`. I added this shared key so one
+secret covers both the HTTP API and MCP over HTTP. The key is yours: I never generate or store it. It is read from
+`SKILLAB_ROUTER_KEY`, then the older `SKILLAB_ROUTER_TOKEN` (still honoured), then `key = "..."` under `[server]` in the
+Router config file (`~/.config/skillab-router/config.toml`, or `$SKILLAB_ROUTER_CONFIG`). The server compares it in
+constant time. With no key, auth is off and the server logs a warning at startup, so set one before exposing it beyond
+localhost. The stdio MCP server is a local pipe started by its client and has no header to check. `/healthz` stays open.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -399,7 +404,7 @@ docker compose --profile ollama up -d     # plus an Ollama server; set SKILLAB_R
 ~~~
 
 The image runs as a non-root user and binds 0.0.0.0 inside the container. Compose publishes the port on 127.0.0.1 only. If you
-expose it further, set `SKILLAB_ROUTER_TOKEN`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
+expose it further, set `SKILLAB_ROUTER_KEY`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
 `/skills` (see `compose.yaml`). For Ved in Docker, use the HTTP mode with
 `url: http://host.docker.internal:8788/mcp`, or join both stacks to one network.
 
@@ -636,6 +641,34 @@ Detection uses fixed rules and no model: Unicode ranges for other scripts, commo
 Translation needs a real model, and its quality depends on that model. In a quick test with the small `qwen2.5:1.5b`, Spanish, French, Chinese, Japanese and Russian worked both ways; German, Portuguese, Arabic and Hindi requests were understood but their replies had meaning errors (Hindi replies were unusable), and Bengali, Tamil and Telugu failed. Use a larger multilingual model for those. With the offline fake model, or when a translation is not usable, Polyglot uses the original text or keeps that part in English and says so in a note. Code blocks are never translated, and links, numbers and technical terms that a translation drops are added back to the prompt. The `context` field and the structured `output` field are not translated. When it runs, the route result includes a `polyglot` object with the language, both prompts, the confirmation, the order and any part that stayed in English.
 
 Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`, `POST /v1/polyglot`, `GET /v1/polyglot/config`, MCP tool `polyglot`.
+
+## Encrypted backup and restore
+
+I added `skillab-router backup` because the audit log and the style-twin state live only on this machine, and a lost disk
+lost them. It packs the audit log folder and `~/.skillab/styletwin` into one archive sealed with AES-256-GCM, under a key
+derived from your passphrase with scrypt. You supply the passphrase in `SKILLAB_BACKUP_PASSPHRASE`, or in a file named by
+`SKILLAB_BACKUP_PASSPHRASE_FILE`. Nothing generates or stores it. It needs the optional `cryptography` package:
+`pip install "skillab-router[backup]"`.
+
+~~~bash
+skillab-router backup create                 # writes ~/.skillab/backups/skillab-backup-<UTC time>.skb (folder 0700, file 0600)
+skillab-router backup list
+skillab-router backup restore ~/.skillab/backups/skillab-backup-<time>.skb [--overwrite]
+skillab-router backup delete --all           # or name the archives to delete
+~~~
+
+`$SKILLAB_BACKUP_DIR` or `--out DIR` changes the backup folder. Restore refuses to replace existing files unless you pass
+`--overwrite`. A wrong passphrase or a changed archive fails with an error and writes nothing.
+
+Schedule it with cron, for example nightly at 03:00 (the passphrase file must be readable only by you):
+
+~~~cron
+0 3 * * *  SKILLAB_BACKUP_PASSPHRASE_FILE=$HOME/.config/skillab-router/backup-passphrase skillab-router backup create
+~~~
+
+**Revoke is not a full erase.** Revoking style-twin consent still deletes the local copies under `~/.skillab/styletwin`,
+but it cannot reach archives written before the revoke. Those encrypted archives keep the old copies until you delete
+them. To erase them too, run `skillab-router backup delete --all`, and delete any copies you moved elsewhere.
 
 ## Licence
 

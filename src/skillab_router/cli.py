@@ -627,6 +627,38 @@ def style_twin(action: str = typer.Argument("show", help="show, load, review, pa
 
 
 @app.command()
+def backup(action: str = typer.Argument("list", help="create, restore, list or delete"),
+           archive: list[str] = typer.Argument(None, help="restore: one archive; delete: archives to remove"),
+           out_dir: Path = typer.Option(None, "--out", help="backup folder (default $SKILLAB_BACKUP_DIR or ~/.skillab/backups)"),
+           overwrite: bool = typer.Option(False, "--overwrite", help="restore: replace files that already exist"),
+           everything: bool = typer.Option(False, "--all", help="delete: remove every archive in the backup folder")):
+    """Encrypted backup of the audit logs and ~/.skillab/styletwin (AES-256-GCM, passphrase from SKILLAB_BACKUP_PASSPHRASE[_FILE])."""
+    from . import backup as bk
+
+    archive = archive or []
+    try:
+        if action == "create":
+            res = bk.create(out_dir)
+        elif action == "restore":
+            if len(archive) != 1:
+                raise bk.BackupError("restore needs exactly one archive path")
+            res = bk.restore(archive[0], overwrite)
+        elif action == "list":
+            res = {"folder": str(out_dir or bk.backup_dir()), "archives": bk.list_archives(out_dir)}
+        elif action == "delete":
+            if not everything and not archive:
+                raise bk.BackupError("delete needs archive paths or --all")
+            res = bk.delete(archive, out_dir, everything)
+        else:
+            raise bk.BackupError(f"unknown action {action!r}: use create, restore, list or delete")
+    except bk.BackupError as exc:
+        typer.echo(f"backup: {exc}", err=True)
+        raise typer.Exit(2) from None
+    res["next_options"] = ["skillab-router backup list", "skillab-router audit-log verify", "skillab-router backup delete --all"]
+    out(res, True)
+
+
+@app.command()
 def version():
     typer.echo(__version__)
 
