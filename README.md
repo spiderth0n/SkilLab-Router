@@ -1,6 +1,6 @@
 # SkilLab-Router
 
-I built SkilLab-Router as SPEEK's nervous system. It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
+I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
 assistant), works out what the user wants, picks the right skill from the 1,376 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
@@ -16,8 +16,8 @@ Ved (voice) ──► SkilLab-Router ──► classify ──► select skill �
      └──────────── speech line + details + next options ◄──── heal and retry if needed ◄──────────┘
 ~~~
 
-It works for any agent on any platform. It ships as a **Python library**, a **CLI**, an **HTTP API** (FastAPI with OpenAPI), an
-**MCP server** (stdio and HTTP) and a small **PWA**, and runs on Linux, macOS and Windows. Every test runs offline with no API
+I made it work for any agent on any platform. I shipped it as a **Python library**, a **CLI**, an **HTTP API** (FastAPI with OpenAPI), an
+**MCP server** (stdio and HTTP) and a small **PWA**, and made it run on Linux, macOS and Windows. I kept every test offline with no API
 keys.
 
 Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), alongside
@@ -84,7 +84,7 @@ print(res.next_options)        # suggested next steps
 res = router.route("make it shorter", session_id=res.session_id)   # follow-ups reuse the skill and the last answer
 ~~~
 
-By default the router uses the **offline fake model**. It returns deterministic placeholder output in the right shape, so you
+I made the router use the **offline fake model** by default. It returns deterministic placeholder output in the right shape, so you
 can see routing, healing and the interfaces working. For real answers, set a provider (see [Providers](#providers)) and point
 the router at a SkilLab-SKILLS checkout so it can read each skill's full SKILL.md:
 
@@ -97,7 +97,7 @@ skillab-router route "Draft a privacy policy for my mobile app"
 
 ## Conversational results
 
-Every call returns a `RouteResult` with:
+I made every call return a `RouteResult` with:
 
 | Field | What it holds |
 |---|---|
@@ -111,7 +111,7 @@ Every call returns a `RouteResult` with:
 | `interrupt` | The question and choices when the router needs the user to decide |
 | `trace` | The graph nodes that ran, with timings |
 
-The router also understands conversational turns: "what can you do", "list coding skills", "say that again", "cancel",
+I also made the router understand conversational turns: "what can you do", "list coding skills", "say that again", "cancel",
 and follow-ups such as "make it shorter" or "more formal", which reuse the last skill with the previous answer as context.
 
 ## Architecture
@@ -184,7 +184,7 @@ transports) from a local clone. A full voice session through a running Ved has n
 
 ## Sentinel: failure recovery
 
-After each execution the router checks the result for the four failure classes that the
+I made the router check the result after each execution for the four failure classes that the
 [Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/main/docs/sentinel.md) heals:
 
 | Class | Detected when | Runtime repair | Healer |
@@ -208,7 +208,7 @@ You can also use the Sentinel on its own:
 
 ## MalSkill: pre-execution check and quarantine
 
-Before a skill runs, the router scans it with [MalSkill](https://github.com/spiderth0n/SkilLab-MalSkill) (installed with the
+I made the router scan each skill with [MalSkill](https://github.com/spiderth0n/SkilLab-MalSkill) (installed with the
 router). A `malicious` verdict stops the run: the reply (status `blocked`) gives the reason and offers **Fix it**,
 **Show the MalSkill report** and **Start something new**. Fix it is the library operator's own action. It builds a clean
 replacement, rescans it, quarantines the original (kept, not deleted) and writes an audit entry with the operator, the time,
@@ -222,7 +222,7 @@ the reason and both hashes. After a fix, **Run my request again** re-runs the re
 
 ## Local audit log (audit-log Sentinel)
 
-The router writes to the local audit log of the **audit-log** Sentinel skill (SkilLab-SKILLS `skills/sentinel/security/audit-log`).
+I made the router write to the local audit log of the **audit-log** Sentinel skill (SkilLab-SKILLS `skills/sentinel/security/audit-log`).
 It is a logging Sentinel, not a healer, so there are still 14 Sentinel healers. For each request it records the routing
 decision, the MalSkill verdict, the skill execution, every heal attempt and its outcome, and any operator Fix it quarantine.
 
@@ -543,7 +543,7 @@ P-Delay (`p-delay`, handy tier in SkilLab-SKILLS) adds a configurable pause befo
 2. **Pacing when busy.** When the system is busy, a short pause makes the gap before a reply read as natural.
 3. **Throttle and backpressure.** The pause spreads out bursts of requests, which helps avoid quota or rate-limit exhaustion. The delay does not restore tokens; it only paces the rate of requests.
 
-P-Delay is opt-in, so existing behaviour and timing stay the same until you turn it on. Code: `src/skillab_router/pdelay.py`.
+I kept P-Delay opt-in, so existing behaviour and timing stay the same until you turn it on. Code: `src/skillab_router/pdelay.py`.
 
 | Setting | How |
 | --- | --- |
@@ -566,19 +566,19 @@ Standalone: `skillab-router p-delay config`, `skillab-router p-delay resolve --t
 
 Skimmer (`skimmer`, Sentinel tier in SkilLab-SKILLS; not a healer) skims the incoming prompt down to the keywords the user actually used. It removes only filler (greetings, pleasantries, polite openers and exact repeats of an earlier phrase), keeps every content keyword in the user's order and wording, adds no words and is deterministic. Quoted text, code, identifiers, numbers and non-English words are kept as written. When a loaded style-twin profile carries the user's personal keyword patterns (`personal_keywords` or `keyword_patterns`), words matching them are always kept. Code: `src/skillab_router/skimmer.py`.
 
-Skimmer is opt-in: `SKILLAB_SKIMMER=on`, `enabled: true` in its config file (`SKILLAB_SKIMMER_CONFIG`, else `~/.skillab/skimmer.json`), or per request with CLI `route --skim`, HTTP field `skim` or MCP argument `skim`. Routing always uses the original request; the skimmed prompt is used for the skill call only.
+I kept Skimmer opt-in: `SKILLAB_SKIMMER=on`, `enabled: true` in its config file (`SKILLAB_SKIMMER_CONFIG`, else `~/.skillab/skimmer.json`), or per request with CLI `route --skim`, HTTP field `skim` or MCP argument `skim`. Routing always uses the original request; the skimmed prompt is used for the skill call only.
 
 Standalone: `skillab-router skimmer "your prompt" [--profile profile.json]`, `POST /v1/skimmer`, `GET /v1/skimmer/config`, MCP tool `skimmer`.
 
 ## Combining Skimmer and P-Delay
 
-The two are independent: neither imports the other. The optional combine layer (`src/skillab_router/pacing.py`) can chain them: Skimmer first, then P-Delay, before the skill executes. Turn the chain on with `SKILLAB_CHAIN_SKIMMER_PDELAY=1`, or per request with CLI `route --chain`, HTTP field `chain` or MCP argument `chain`. When either acted, the route result includes a `pacing` object with the skimmed prompt, kept keywords, the delay, its source and the order.
+I kept the two independent: neither imports the other. The optional combine layer (`src/skillab_router/pacing.py`) can chain them: Skimmer first, then P-Delay, before the skill executes. Turn the chain on with `SKILLAB_CHAIN_SKIMMER_PDELAY=1`, or per request with CLI `route --chain`, HTTP field `chain` or MCP argument `chain`. When either acted, the route result includes a `pacing` object with the skimmed prompt, kept keywords, the delay, its source and the order.
 
 ## Hallucination Guard
 
 Hallucination Guard (`hallucination-guard`, Sentinel tier in SkilLab-SKILLS; not a healer) checks a finished output before it is returned. It finds claims about skill names and ids, tiers, counts, MCP tools, commands, versions, links and known facts, and compares each one with the loaded catalog and this package's own tools, commands and version. Each claim is `verified` (a local source confirms it), `unverified` (no local source covers it) or in `conflict` (a local source contradicts it). Any conflict gives the verdict `flag`, otherwise `pass`; strict mode also flags unverified claims. Code: `src/skillab_router/hallucination_guard.py`, connected to the router by `src/skillab_router/guarding.py`.
 
-It uses fixed rules, never goes online and never changes or blocks the output. When it runs, the route result includes a `hallucination_guard` report; a flag also adds a note and a short spoken warning. It recognises common ways of stating these claims, so a pass means that no conflict was found, not that every sentence is true.
+I built it to use fixed rules, never go online and never change or block the output. When it runs, the route result includes a `hallucination_guard` report; a flag also adds a note and a short spoken warning. It recognises common ways of stating these claims, so a pass means that no conflict was found, not that every sentence is true.
 
 | Setting | How |
 | --- | --- |
