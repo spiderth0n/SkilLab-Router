@@ -191,6 +191,21 @@ def hallucination_guard(text: list[str] = typer.Argument(None, help="The output 
         raise typer.Exit(1)
 
 
+@app.command("hallucination-fix")
+def hallucination_fix(record: str = typer.Argument(..., help="JSON file with answers, questions and seed, or - for stdin")):
+    """Hallucination Fix: correct or quarantine invented content in interview questions or a seed profile."""
+    import json as _json
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from .hallucination_fix import fix
+
+    res = fix(_json.loads(_sys.stdin.read() if record == "-" else _Path(record).expanduser().read_text(encoding="utf-8")))
+    out(res, True)
+    if res["verdict"] != "clean":
+        raise typer.Exit(1)
+
+
 @app.command()
 def skimmer(text: list[str] = typer.Argument(None, help="The prompt to skim"),
             profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON with personal keyword patterns"),

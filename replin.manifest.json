@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,376 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,377 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -547,6 +547,18 @@
           "type": "boolean",
           "description": "Flag unverified claims too",
           "required": false
+        }
+      ]
+    },
+    {
+      "name": "hallucination_fix",
+      "description": "Hallucination Fix (Sentinel): find invented content in interview questions or a seed profile by comparing them with the person's own answers, then correct or quarantine it. Never guesses a replacement.",
+      "parameters": [
+        {
+          "name": "record",
+          "type": "object",
+          "description": "{answers: [{id, text}], questions: [{id, text, template, slots, fallback}], seed}",
+          "required": true
         }
       ]
     },

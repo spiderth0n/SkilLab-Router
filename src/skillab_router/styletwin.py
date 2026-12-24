@@ -68,6 +68,7 @@ SAMPLE_CANDIDATES: list[dict[str, Any]] = [
 
 TRAIT_KINDS = ("naming", "comments", "commit_voice", "error_handling", "abstractions", "formatting", "test_style",
                "prompting")
+MAX_KEYWORDS = 40
 DIMENSIONS = ("prompting", "coding", "writing", "review", "testing", "architecture")
 PROMPTING_LEVELS = ("beginner", "intermediate", "advanced")
 MAX_LABEL = 200          # trait values and labels are short derived labels, never captured text
@@ -178,6 +179,10 @@ def validate_profile(data: Any) -> dict[str, Any]:
     if not isinstance(consent_ids, list) or not all(_label(x, 64) for x in consent_ids):
         raise ValueError("consent_ids must be a list of consent id strings")
 
+    keywords = data.get("personal_keywords") or []
+    if not isinstance(keywords, list) or len(keywords) > MAX_KEYWORDS or not all(_label(x) for x in keywords):
+        raise ValueError(f"personal_keywords must be a list of up to {MAX_KEYWORDS} short strings")
+
     profile = copy.deepcopy(prof)
     profile.setdefault("runtime_policy", "suggest-only")
     profile.setdefault("sources", [])
@@ -195,7 +200,7 @@ def validate_profile(data: Any) -> dict[str, Any]:
         c["accepted"] = None          # a fresh profile starts unreviewed
         out_c.append(c)
     return {"style_profile": profile, "proficiency_vector": copy.deepcopy(vec), "candidates": out_c,
-            "consent_ids": sorted(set(consent_ids))}
+            "consent_ids": sorted(set(consent_ids)), "personal_keywords": list(keywords)}
 
 
 def _audit(event: str, outcome: str, **details: Any) -> None:
@@ -221,6 +226,7 @@ class StyleTwinReview:
         self.review_status = "pending"   # pending | confirmed | edited
         self.profile_source = "sample"   # sample | loaded
         self.consent_ids: list[str] = []
+        self.keywords: list[str] = []    # the user's own words, for Skimmer (an interview fills them in)
 
     # ------------------------------------------------------------------ saved state
     @staticmethod
@@ -238,6 +244,7 @@ class StyleTwinReview:
                 self.profile, self.vector = norm["style_profile"], norm["proficiency_vector"]
                 self.candidates = norm["candidates"]
                 self.consent_ids = norm["consent_ids"]
+                self.keywords = norm["personal_keywords"]
                 self.profile_source = "loaded"
             else:
                 self._use_sample()
@@ -286,6 +293,7 @@ class StyleTwinReview:
             "version": STATE_VERSION,
             "profile_source": self.profile_source,
             "consent_ids": self.consent_ids,
+            "personal_keywords": self.keywords,
             "review_status": self.review_status,
             "style_profile": self.profile,
             "proficiency_vector": self.vector,
@@ -326,6 +334,7 @@ class StyleTwinReview:
             self.vector = norm["proficiency_vector"]
             self.candidates = sorted(norm["candidates"], key=lambda c: (-c["score"], c["skill_id"]))
             self.consent_ids = norm["consent_ids"]
+            self.keywords = norm["personal_keywords"]
             self.profile_source = "loaded"
             self.review_status = "pending"
             self._save()
@@ -357,6 +366,7 @@ class StyleTwinReview:
             "proficiency_vector": self.vector,
             "ranked_skills": self.candidates,
             "conflicts": self.profile["conflicts"],
+            "personal_keywords": self.keywords,
             "runtime_policies": list(RUNTIME_POLICIES),
             "next_options": self.next_options(),
         }

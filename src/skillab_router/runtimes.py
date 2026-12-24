@@ -23,13 +23,15 @@ class FakeRuntime:
     """Runs the call in-process and records it. For tests and demos without KVM."""
 
     name = "fake"
+    accepts_profile = True
 
     def __init__(self) -> None:
         self.runs: list[dict[str, Any]] = []
 
-    def complete(self, provider: Any, messages: list[dict], max_tokens: int = 1200, json_mode: bool = False) -> Completion:
+    def complete(self, provider: Any, messages: list[dict], max_tokens: int = 1200, json_mode: bool = False,
+                 profile: dict[str, Any] | None = None) -> Completion:
         comp = provider.complete(messages, max_tokens=max_tokens, json_mode=json_mode)
-        self.runs.append({"provider": getattr(provider, "name", ""), "messages": messages})
+        self.runs.append({"provider": getattr(provider, "name", ""), "messages": messages, "profile": profile})
         comp.usage = {**(comp.usage or {}), "sandbox": {"runtime": self.name, "run": len(self.runs)}}
         return comp
 
@@ -68,18 +70,20 @@ def get_runtime(name: str) -> Any:
 class SandboxedProvider:
     """Wraps a provider so complete() runs inside a runtime. Same interface as a provider."""
 
-    def __init__(self, inner: Any, runtime: Any):
+    def __init__(self, inner: Any, runtime: Any, profile: dict[str, Any] | None = None):
+        # the style-twin profile goes along only to runtimes that say they can place it in the VM
         self.inner, self.runtime = inner, runtime
+        self.extra = {"profile": profile} if profile and getattr(runtime, "accepts_profile", False) else {}
         self.name = getattr(inner, "name", "provider")
         self.model = getattr(inner, "model", "")
 
     def complete(self, messages: list[dict], max_tokens: int = 1200, json_mode: bool = False) -> Completion:
-        return self.runtime.complete(self.inner, messages, max_tokens=max_tokens, json_mode=json_mode)
+        return self.runtime.complete(self.inner, messages, max_tokens=max_tokens, json_mode=json_mode, **self.extra)
 
     chat = complete
 
 
-def provider_for(provider: Any, runtime: str | None) -> Any:
+def provider_for(provider: Any, runtime: str | None, profile: dict[str, Any] | None = None) -> Any:
     if (runtime or "") in LOCAL:
         return provider
-    return SandboxedProvider(provider, get_runtime(runtime or ""))
+    return SandboxedProvider(provider, get_runtime(runtime or ""), profile)

@@ -37,7 +37,7 @@ def test_replin_manifest_lists_mcp_tools():
 def test_snapshot_is_compact_and_valid():
     p = ROOT / "src/skillab_router/data/catalog.json.gz"
     data = json.loads(gzip.decompress(p.read_bytes()))
-    assert len(data["skills"]) == 1376 and p.stat().st_size < 400_000
+    assert len(data["skills"]) == 1377 and p.stat().st_size < 400_000
 
 
 def test_local_secrets_are_gitignored_and_examples_use_placeholders():

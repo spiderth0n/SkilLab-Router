@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,376 in
+assistant), works out what the user wants, picks the right skill from the 1,377 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -48,6 +48,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [P-Delay (Professional Delay)](#p-delay-professional-delay)
 - [Skimmer](#skimmer)
 - [Hallucination Guard](#hallucination-guard)
+- [Hallucination Fix](#hallucination-fix)
 - [Balance](#balance)
 - [Polyglot](#polyglot)
 - [Licence](#licence)
@@ -374,8 +375,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 23 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `balance` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 24 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `hallucination_fix`, `balance` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes `delay_ms`, `add_skills` and
@@ -594,6 +595,14 @@ I built it to use fixed rules, never go online and never change or block the out
 | Ignore | `ignore: ["my-draft-skill"]` in the config file |
 
 Standalone: `skillab-router hallucination-guard "the output" [--strict] [--fail-on-flag]`, `POST /v1/hallucination-guard`, `GET /v1/hallucination-guard/config`, MCP tool `hallucination_guard`.
+
+## Hallucination Fix
+
+Hallucination Fix (`hallucination-fix`, Sentinel tier in SkilLab-SKILLS; not a healer) works on content about a person: the questions [SkilLab-RAID](https://github.com/spiderth0n/SkilLab-RAID) generates, and the seed profile it builds. It looks for each named thing in the person's own answers. An invented question is swapped for a neutral one, and an invented keyword or trait is quarantined with the reason. It never guesses a replacement. Code: `src/skillab_router/hallucination_fix.py`, the same file as the skill's script.
+
+I made it a separate skill because Hallucination Guard only reports, and Guard compares with the catalog, which knows nothing about a person. It uses fixed word rules, so a paraphrase it can't match is treated as invented. I preferred that to letting a made-up habit into a profile.
+
+Standalone: `skillab-router hallucination-fix record.json`, `POST /v1/hallucination-fix`, MCP tool `hallucination_fix`. The record holds the answers, plus questions, a seed profile, or both.
 
 ## Balance
 

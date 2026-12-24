@@ -634,9 +634,29 @@ class Router:
             REVIEW._sync()
             if REVIEW.profile_source != "loaded":
                 return None
-            return {"style_profile": REVIEW.profile, "proficiency_vector": REVIEW.vector}
+            return {"style_profile": REVIEW.profile, "proficiency_vector": REVIEW.vector, "personal_keywords": REVIEW.keywords}
         except Exception:  # noqa: BLE001 - style-twin is optional
             return None
+
+    def _style_note(self, skill: Any) -> str:
+        """The auto-apply-in-scope policy: a skill the user accepted is told the user's style. Every other policy adds nothing."""
+        profile = self._vm_profile()
+        if not skill or not profile or profile["style_profile"].get("runtime_policy") != "auto-apply-in-scope":
+            return ""
+        from .styletwin import REVIEW
+
+        if not any(c["skill_id"] == skill.id and c["accepted"] for c in REVIEW.candidates):
+            return ""
+        return f"\n\n--- USER STYLE (approved for this skill) ---\n{REVIEW.summary()}\n--- end USER STYLE ---"
+
+    def _vm_profile(self) -> dict[str, Any] | None:
+        """The profile a sandbox gets when it starts: only one the user has reviewed, and never with the policy "off"."""
+        profile = self._style_profile()
+        if not profile or profile["style_profile"].get("runtime_policy") == "off":
+            return None
+        from .styletwin import REVIEW
+
+        return profile if REVIEW.review_status != "pending" else None
 
     def _pace(self, s: dict[str, Any], skill: Any) -> tuple[dict[str, Any] | None, str]:
         """Skimmer and P-Delay, just before the skill call is prepared and executed.
@@ -705,6 +725,7 @@ class Router:
         call = self.executor.prepare(skill, exec_request, s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
         if s.get("runtime"):
             call.runtime = s["runtime"]
+        call.system += self._style_note(skill)
         block = self.malskill.check(skill)
         if block:  # MalSkill pre-execution check: a malicious skill never runs
             return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block,
@@ -721,7 +742,9 @@ class Router:
     def node_execute(self, s: dict[str, Any]) -> dict[str, Any]:
         if s.get("malskill_block"):
             return {"attempt": Attempt(error="blocked by MalSkill").to_dict(), "attempts": s.get("attempts", 0) + 1}
-        att = self.executor.execute(PreparedCall.from_dict(s["call"]))
+        call = PreparedCall.from_dict(s["call"])
+        profile = self._vm_profile() if call.runtime else None
+        att = self.executor.execute(call, profile) if profile else self.executor.execute(call)
         return {"attempt": att.to_dict(), "attempts": s.get("attempts", 0) + 1}
 
     def node_check(self, s: dict[str, Any]) -> dict[str, Any]:

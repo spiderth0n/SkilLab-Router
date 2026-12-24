@@ -86,6 +86,8 @@ TOOLS: list[dict[str, Any]] = [
                           "detect_only": {"type": "boolean", "description": "Only detect the language; no model call"}}, ["text"])},
     {"name": "hallucination_guard", "description": "Hallucination Guard (Sentinel): check the claims in an output (skill names, tiers, counts, tools, commands, versions, links) against the local catalog and manifests. Reports each as verified, unverified or conflict, with a pass or flag verdict. Runs nothing and changes nothing.",
      "inputSchema": _obj({"text": S, "strict": {"type": "boolean", "description": "Flag unverified claims too"}}, ["text"])},
+    {"name": "hallucination_fix", "description": "Hallucination Fix (Sentinel): find invented content in interview questions or a seed profile by comparing them with the person's own answers, then correct or quarantine it. Never guesses a replacement.",
+     "inputSchema": _obj({"record": {"type": "object", "description": "{answers: [{id, text}], questions: [{id, text, template, slots, fallback}], seed}"}}, ["record"])},
     {"name": "p_delay", "description": "P-Delay (Professional Delay): resolve the configurable pause before a skill runs for a tier, skill or request, from tier defaults, per-skill and per-request overrides and the style-twin delay preference. Never waits.",
      "inputSchema": _obj({"tier": {**S, "description": "handy, coding, architecture or sentinel"}, "skill": S,
                           "request_ms": {"type": "number"}, "skill_ms": {"type": "number"},
@@ -207,6 +209,10 @@ class Server:
             from .guarding import check_text
 
             return check_text(r.catalog, a["text"], a.get("strict"))
+        if name == "hallucination_fix":
+            from .hallucination_fix import fix
+
+            return fix(a["record"])
         if name == "p_delay":
             from . import pdelay
             from .styletwin_delay import with_delay_field

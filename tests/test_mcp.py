@@ -24,7 +24,7 @@ def test_initialize_list_and_notifications(router):
                   {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, {"jsonrpc": "2.0", "id": 3, "method": "ping"})
     assert [r["id"] for r in replies] == [1, 2, 3]
     assert replies[0]["result"]["protocolVersion"] == "2025-03-26"
-    assert {t["name"] for t in replies[1]["result"]["tools"]} == {t["name"] for t in TOOLS} and len(TOOLS) == 23
+    assert {t["name"] for t in replies[1]["result"]["tools"]} == {t["name"] for t in TOOLS} and len(TOOLS) == 24
 
 
 def test_every_tool_works(router):
@@ -43,7 +43,7 @@ def test_every_tool_works(router):
         r = call(s, name, args)
         assert not r["isError"], (name, r)
         json.loads(r["content"][0]["text"])
-    assert json.loads(call(s, "list_skills", {"tier": "sentinel"})["content"][0]["text"])["count"] == 24
+    assert json.loads(call(s, "list_skills", {"tier": "sentinel"})["content"][0]["text"])["count"] == 25
 
 
 def test_tool_errors_and_unknown_method(router):

@@ -57,6 +57,12 @@ class HallucinationGuardBody(BaseModel):
     strict: bool | None = Field(None, description="Flag unverified claims too. Default: the guard's config.")
 
 
+class HallucinationFixBody(BaseModel):
+    answers: list[dict[str, Any]] = Field(..., description="What the person said: [{id, text}].")
+    questions: list[dict[str, Any]] = Field(default_factory=list, description="Questions to check: [{id, text, template, slots, fallback}].")
+    seed: dict[str, Any] | None = Field(None, description="Seed profile to check.")
+
+
 class PolyglotBody(BaseModel):
     text: str = Field(..., description="The request, in the user's own language.")
     language: str | None = Field(None, description="Language code or name. Default: detect it.")
@@ -122,6 +128,7 @@ class StyleTwinProfileBody(BaseModel):
     proficiency_vector: dict[str, Any] | None = None
     candidates: list[dict[str, Any]] | None = None
     consent_ids: list[str] | None = None
+    personal_keywords: list[str] | None = None
 
 
 class StyleTwinConsentBody(BaseModel):
@@ -424,6 +431,13 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import hallucination_guard as hg
 
         return {**hg.load_config(), "config_path": str(hg.config_path())}
+
+    @app.post("/v1/hallucination-fix", tags=["hallucination-fix"], dependencies=[Depends(auth)])
+    def hallucination_fix_check(body: HallucinationFixBody):
+        """Hallucination Fix: correct or quarantine invented content in interview questions or a seed profile."""
+        from .hallucination_fix import fix
+
+        return fix(body.model_dump())
 
     @app.post("/v1/p-delay/resolve", tags=["p-delay"], dependencies=[Depends(auth)])
     def p_delay_resolve(body: PDelayBody):

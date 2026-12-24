@@ -45,6 +45,19 @@ from that consent.
 The user can **confirm** the profile as shown or **edit** it: accept or reject candidate skills, change trait
 values, and pick a runtime policy (`off`, `suggest-only` (default), `apply-with-confirm`, `auto-apply-in-scope`).
 
+## What a VM gets
+
+I pass the reviewed profile on to the runtime, so a Firebox VM has it at `/firebox/profile/style-profile.json`
+(and in `FB_PROFILE`) before any skill file arrives. It holds the traits, the proficiency vector and the personal
+keywords, never the person's answers. Three rules decide whether it goes:
+
+- a profile nobody has reviewed stays on the host;
+- policy `off` keeps it on the host;
+- the style is added to the prompt only with `auto-apply-in-scope` and an accepted skill. With the other
+  policies the file is there to read, and nothing is applied for you.
+
+`personal_keywords` in a loaded profile (40 at most) are also what [Skimmer](../README.md#skimmer) keeps.
+
 ## Doors
 
 | Door | How |
