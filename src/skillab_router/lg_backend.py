@@ -35,6 +35,9 @@ class RouterState(TypedDict, total=False):
     detections: list
     detections_all: list
     heals: list
+    # LangGraph keeps only the keys declared here; without this one the MalSkill block was dropped
+    # between prepare and execute, and a blocked skill ran anyway.
+    malskill_block: Any
     result: Any
     _trace: list
 
