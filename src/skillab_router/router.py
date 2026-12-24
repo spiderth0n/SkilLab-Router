@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import __version__
+from . import __version__, watching
 from .catalog import Catalog, Skill, load_catalog
 from .classify import Intent, KeywordClassifier, LLMClassifier
 from .config import RouterConfig
@@ -25,6 +25,7 @@ from .sentinel import Detection, ProposalQueue, Sentinel
 from .session import SessionStore
 from .speech import speak_options, to_speech
 from .textutil import token_set
+from .watching import Meter, WatchedProvider
 
 ORDINALS = {"1": 0, "one": 0, "first": 0, "2": 1, "two": 1, "second": 1, "3": 2, "three": 2, "third": 2}
 EXAMPLES = ["Write a cold email to a new sales lead.", "Review my Python function for bugs.",
@@ -56,6 +57,8 @@ class RouteResult:
     hallucination_guard: dict[str, Any] | None = None  # set when Hallucination Guard checked this result
     polyglot: dict[str, Any] | None = None  # set when Polyglot handled this request
     balance: dict[str, Any] | None = None  # set when Balance judged the skill mix before this skill ran
+    rate_limit: dict[str, Any] | None = None  # set when a session quota is on and a model was called
+    cost: dict[str, Any] | None = None  # set when Cost Sentinel compared this run with earlier ones
 
     def to_dict(self) -> dict[str, Any]:
         d = dict(self.__dict__)
@@ -67,6 +70,9 @@ class RouteResult:
             d.pop("polyglot", None)  # unchanged shape when Polyglot is off
         if d.get("balance") is None:
             d.pop("balance", None)  # unchanged shape when Balance is off
+        for key in ("rate_limit", "cost"):
+            if d.get(key) is None:
+                d.pop(key, None)  # unchanged shape without a session quota or Cost Sentinel
         return d
 
     @classmethod
@@ -88,7 +94,9 @@ class Router:
         self.config = config or RouterConfig()
         cfg = self.config
         self.catalog = catalog or load_catalog(cfg.catalog, cfg.skills_path, cfg.fetch_remote_skill_md)
-        self.provider = provider or make_provider(cfg.provider)
+        # every model call goes through the watching Sentinels: quota before, personal data around, token count after
+        self.meter = Meter()
+        self.provider = WatchedProvider(provider or make_provider(cfg.provider), self.meter, lambda: self.sleeper)
         kw = KeywordClassifier(self.catalog, cfg.min_score, cfg.ambiguity_margin, cfg.allow_sentinel_routing)
         self.classifier = classifier or (LLMClassifier(kw, self.provider) if cfg.classifier == "llm" else kw)
         self.quarantined = apply_quarantine(self.catalog)  # quarantined skills are never routed or run
@@ -308,6 +316,7 @@ class Router:
         if getattr(self, "_audit_depth", 0) == 0:
             from . import polyglotting
 
+            watching.start(self, session_id)
             poly = polyglotting.begin(self, request, session_id, {"polyglot": polyglot, "polyglot_chain": polyglot_chain, "language": language})
             request = poly["request"]
             chain = True if chain is None and poly["chain"] else chain
@@ -319,8 +328,10 @@ class Router:
             self._audit_depth -= 1
         if self._audit_depth == 0:
             self._guard_result(res, guard)
-            self._audit_result(res)
+            asked = res.request  # what was routed; Polyglot puts the user's own words back
             polyglotting.finish(self, res, poly)
+            watching.finish(self, res)
+            watching.watch_cost(res, self._audit_result(res, asked))
         return res
 
     def resume(self, session_id: str, answer: str) -> RouteResult:
@@ -328,6 +339,7 @@ class Router:
         if getattr(self, "_audit_depth", 0) == 0:
             from . import polyglotting
 
+            watching.start(self, session_id)
             poly = polyglotting.begin(self, answer, session_id, {})
             answer = poly["request"]
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
@@ -337,8 +349,10 @@ class Router:
             self._audit_depth -= 1
         if self._audit_depth == 0:
             self._guard_result(res, self.sessions.get(session_id).prefs.get("guard"))
-            self._audit_result(res)
+            asked = res.request  # what was routed; Polyglot puts the user's own words back
             polyglotting.finish(self, res, poly)
+            watching.finish(self, res)
+            watching.watch_cost(res, self._audit_result(res, asked))
         return res
 
     def _guard_result(self, res: RouteResult, opt: bool | None) -> None:
@@ -353,20 +367,22 @@ class Router:
         if plan(opt):
             review(self.catalog, res)
 
-    def _audit_result(self, res: RouteResult) -> None:
+    def _audit_result(self, res: RouteResult, asked: str) -> bool:
         """Write the routing decision, MalSkill verdict, skill execution and heal attempts to the local audit log.
 
         Local only and never fatal: a log problem never changes the reply. SKILLAB_AUDIT_LOG=off turns it off.
+        True when this request's skill run is in the log, so Cost Sentinel can compare it.
         """
+        logged = False
         from . import auditlog
 
         if not auditlog.enabled():
-            return
+            return False
         try:
             skill_id = (res.skill or {}).get("id") or (res.malskill or {}).get("skill_id")
             intent = res.intent or {}
             auditlog.record("routing_decision", source="router", skill=skill_id, outcome=res.status, session=res.session_id,
-                            details={"request": res.request, "intent": intent.get("kind"), "action": intent.get("action"),
+                            details={"request": asked, "intent": intent.get("kind"), "action": intent.get("action"),
                                      "tier": (res.skill or {}).get("tier"),
                                      "candidates": [c.get("id") for c in (res.candidates or [])[:3]]})
             verdict = self.malskill.verdicts.get(skill_id or "")
@@ -382,7 +398,9 @@ class Router:
                 auditlog.record("skill_execution", source="router", skill=skill_id,
                                 outcome="blocked" if res.malskill else res.status, session=res.session_id,
                                 details={"attempts": sent.get("attempts", 0), "provider": (res.provider or {}).get("name"),
+                                         "model": (res.provider or {}).get("model"), **self.meter.total(),
                                          "runtime": (res.sandbox or {}).get("runtime") if res.sandbox else None})
+                logged = not res.malskill
             heals = sent.get("heals") or []
             for h in heals:
                 healer = h.get("healer") or {}
@@ -396,6 +414,7 @@ class Router:
                                          "unresolved": [d.get("cls") for d in (sent.get("unresolved") or [])]})
         except Exception:  # noqa: BLE001 - logging must never break routing
             pass
+        return logged
 
     def _route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
@@ -745,9 +764,13 @@ class Router:
         call = PreparedCall.from_dict(s["call"])
         profile = self._vm_profile() if call.runtime else None
         att = self.executor.execute(call, profile) if profile else self.executor.execute(call)
+        if self.meter.stopped:  # Rate-limit Guardian: keep an earlier attempt when there is one, and never heal what did not run
+            return {"rate_stop": self.meter.report} if s.get("attempts", 0) else {"rate_stop": self.meter.report, "attempt": att.to_dict()}
         return {"attempt": att.to_dict(), "attempts": s.get("attempts", 0) + 1}
 
     def node_check(self, s: dict[str, Any]) -> dict[str, Any]:
+        if s.get("rate_stop"):
+            return {}
         if not self.config.sentinel or s.get("malskill_block"):
             return {"detections": []}
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
@@ -756,6 +779,8 @@ class Router:
         return {"detections": dets, "detections_all": s.get("detections_all", []) + dets}
 
     def after_check(self, s: dict[str, Any]) -> str:
+        if s.get("rate_stop"):
+            return "respond"
         if s.get("detections") and s.get("attempts", 0) <= self.config.max_heal_attempts:
             return "heal"
         return "respond"
@@ -783,6 +808,8 @@ class Router:
             return r
         if s.get("malskill_block"):
             return self._malskill_result(s)
+        if s.get("rate_stop") and not s.get("attempts"):
+            return self._rate_limit_result(s)
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
         intent = s.get("intent") or {}
         notes: list[str] = []
@@ -833,6 +860,16 @@ class Router:
             sandbox=(s.get("attempt") or {}).get("sandbox"), pacing=s.get("pacing") or None,
             balance=s.get("balance"))
         return result.to_dict()
+
+    def _rate_limit_result(self, s: dict[str, Any]) -> dict[str, Any]:
+        """The quota left no room for this call, so nothing was sent to the model."""
+        rep = s["rate_stop"]
+        speech = to_speech("I didn't run that, because this session's token quota has no room for it.", self.config.speech_max_words)
+        return RouteResult(session_id=s["session_id"], request=s["request"], status="blocked", speech=speech,
+                           display=f"**I didn't run this.** {rep['summary']}\n\nRaise the quota (SKILLAB_SESSION_QUOTA) or start a new session.",
+                           next_options=["Start something new"], intent={k: v for k, v in (s.get("intent") or {}).items() if k != "candidates"},
+                           candidates=(s.get("intent") or {}).get("candidates", [])[:3], engine=self.engine_name,
+                           provider=self.provider.describe()).to_dict()
 
     def _malskill_result(self, s: dict[str, Any]) -> dict[str, Any]:
         b = s["malskill_block"]

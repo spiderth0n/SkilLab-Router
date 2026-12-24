@@ -215,6 +215,6 @@ def test_http():
 
 def test_mcp():
     srv = Server(make_router())
-    assert "hallucination_guard" in {t["name"] for t in TOOLS} and len(TOOLS) == 24
+    assert "hallucination_guard" in {t["name"] for t in TOOLS} and len(TOOLS) == 28
     assert srv.call("hallucination_guard", {"text": "The library has 900 skills."})["verdict"] == "flag"
     assert srv.call("route_request", {"request": REQ, "guard": True})["hallucination_guard"]["verdict"] == "pass"

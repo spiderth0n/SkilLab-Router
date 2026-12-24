@@ -94,7 +94,7 @@ def test_hallucination_fix_over_cli_http_and_mcp(tmp_path):
     f.write_text(json.dumps(RECORD), encoding="utf-8")
     res = CliRunner().invoke(app, ["hallucination-fix", str(f)])
     assert res.exit_code == 1
-    assert "hallucination_fix" in {t["name"] for t in TOOLS} and len(TOOLS) == 24
+    assert "hallucination_fix" in {t["name"] for t in TOOLS} and len(TOOLS) == 28
     for rep in (json.loads(res.output), TestClient(create_app(r)).post("/v1/hallucination-fix", json=RECORD).json(),
                 Server(r).call("hallucination_fix", {"record": RECORD})):
         assert rep["verdict"] == "quarantined" and rep["questions"] == [] and rep["seed"]["personal_keywords"] == ["ledger"]

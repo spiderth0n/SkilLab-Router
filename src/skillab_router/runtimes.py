@@ -86,4 +86,6 @@ class SandboxedProvider:
 def provider_for(provider: Any, runtime: str | None, profile: dict[str, Any] | None = None) -> Any:
     if (runtime or "") in LOCAL:
         return provider
-    return SandboxedProvider(provider, get_runtime(runtime or ""), profile)
+    watched = hasattr(provider, "through")      # a WatchedProvider keeps its checks on this side of the sandbox
+    boxed = SandboxedProvider(provider.inner if watched else provider, get_runtime(runtime or ""), profile)
+    return provider.through(boxed) if watched else boxed

@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,377 in
+assistant), works out what the user wants, picks the right skill from the 1,381 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -49,6 +49,10 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Skimmer](#skimmer)
 - [Hallucination Guard](#hallucination-guard)
 - [Hallucination Fix](#hallucination-fix)
+- [Rate-limit Guardian](#rate-limit-guardian)
+- [PII Scrubber](#pii-scrubber)
+- [Drift Detector](#drift-detector)
+- [Cost Sentinel](#cost-sentinel)
 - [Balance](#balance)
 - [Polyglot](#polyglot)
 - [Licence](#licence)
@@ -232,7 +236,9 @@ decision, the MalSkill verdict, the skill execution, every heal attempt and its 
   `SKILLAB_AUDIT_LOG_DIR`. No network, no telemetry.
 - **On by default** because it is local and cheap (one locked append per event); a log problem never changes a reply.
   Turn it off with `SKILLAB_AUDIT_LOG=off`.
-- Secrets (tokens, keys, passwords) are redacted before writing. Files rotate by size, with age and total-size retention.
+- Secrets (tokens, keys, passwords) are redacted before writing, and [PII Scrubber](#pii-scrubber) replaces personal data.
+- Each skill execution also holds the model and the token counts the provider reported, or nothing where it reported none.
+- Files rotate by size, with age and total-size retention.
 - Each entry is hash-chained, so `verify` shows edited, removed or reordered entries.
 - Read it with `skillab-router audit-log [query|verify|status|export] [--event E --skill S --format json|csv --out FILE]`,
   `GET /v1/audit-log` (filters as query parameters, `format=csv`), `GET /v1/audit-log/verify`, `GET /v1/audit-log/status`,
@@ -340,6 +346,8 @@ skillab-router harness examples/scenarios/*.yaml
 skillab-router graph | info | demo | version
 skillab-router style-twin show|review|package|reset|load [--profile FILE]   style-twin dashboard step (docs/style-twin.md)
 skillab-router balance ID... | --mix coding=4,handy=1   judge a mix of skills (Balance)
+skillab-router rate-limit-guardian 1200 900 --quota 5000 | pii-scrubber "text"
+skillab-router drift-detector qg-*.json --baseline FILE | cost-sentinel [--prices FILE]
 Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
 ~~~
 
@@ -366,6 +374,7 @@ localhost. The stdio MCP server is a local pipe started by its client and has no
 | GET | `/v1/malskill/{skill_id}` | MalSkill report for a skill |
 | POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
 | GET | `/v1/audit-log`, `/v1/audit-log/verify`, `/v1/audit-log/status` | Query or export (JSON/CSV) the local audit log, verify its hash chain, show where it is |
+| POST | `/v1/rate-limit-guardian`, `/v1/pii-scrubber`, `/v1/drift-detector`, `/v1/cost-sentinel` | The four watching Sentinels on data you send |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
 | GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
 
@@ -375,8 +384,8 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 24 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `hallucination_fix`, `balance` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 28 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `hallucination_fix`, `balance`, `rate_limit_guardian`, `pii_scrubber`, `drift_detector`, `cost_sentinel` and `p_delay`.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes `delay_ms`, `add_skills` and
@@ -603,6 +612,44 @@ Hallucination Fix (`hallucination-fix`, Sentinel tier in SkilLab-SKILLS; not a h
 I made it a separate skill because Hallucination Guard only reports, and Guard compares with the catalog, which knows nothing about a person. It uses fixed word rules, so a paraphrase it can't match is treated as invented. I preferred that to letting a made-up habit into a profile.
 
 Standalone: `skillab-router hallucination-fix record.json`, `POST /v1/hallucination-fix`, MCP tool `hallucination_fix`. The record holds the answers, plus questions, a seed profile, or both.
+
+## Rate-limit Guardian
+
+Rate-limit Guardian (`rate-limit-guardian`, Sentinel tier in SkilLab-SKILLS; not a healer) compares the tokens a session has used with its quota before each model call. From 80 percent on it slows down, up to 5 seconds a call, and P-Delay does the waiting. If the largest call so far would no longer fit, the call is not made and the reply says so.
+
+It is off until you set a quota: `SKILLAB_SESSION_QUOTA=20000`, or `session_quota` in the config file. It counts only what the provider reports. A call without a count is listed as unmeasured, and I don't estimate it, so the real use can be higher than the report.
+
+Standalone: `skillab-router rate-limit-guardian 1200 900 --quota 5000`, `POST /v1/rate-limit-guardian`, MCP tool `rate_limit_guardian` (with `session_id` it reads a live session).
+
+## PII Scrubber
+
+PII Scrubber (`pii-scrubber`, Sentinel tier) replaces emails, phone numbers, payment cards, ID numbers, public IP addresses, street addresses and names you list with placeholders such as `[EMAIL_1]`. The Router uses it in three places: what it writes to the audit log, the evidence in the Sentinel queue, and every prompt for a provider that isn't on this computer. The provider only sees the placeholders. The Router puts the real values back into the reply.
+
+It is on by default. `SKILLAB_PII_SCRUBBER=off` turns it off. If the config file is broken, the log is still scrubbed. It goes by patterns, so it can't recognise a name nobody listed (`names` in the config file) or a phone number written in an unusual way. Keys and passwords stay with the audit log's own redaction.
+
+Standalone: `skillab-router pii-scrubber "text" [--name "Ana Ruiz"]`, `POST /v1/pii-scrubber`, MCP tool `pii_scrubber`.
+
+## Drift Detector
+
+Drift Detector (`drift-detector`, Sentinel tier) compares QG scores from different weeks with the QG baseline. It uses the tolerance in the baseline file. One measured week is never enough for a verdict, and runs on another model are left out. When a skill drifts, it names the drift healer that can write a proposal. It doesn't run QG itself and nothing runs it on a schedule: you give it the result files.
+
+Standalone: `skillab-router drift-detector qg-*.json --baseline evals/golden/baseline.json`, `POST /v1/drift-detector`, MCP tool `drift_detector`.
+
+## Cost Sentinel
+
+Cost Sentinel (`cost-sentinel`, Sentinel tier) adds up spend per skill and per request from the local audit log. It alerts when a request costs more than 3 times the median of the earlier ones for that skill, once there are 5. I put in no prices, because they change. Set them per million tokens in the config file. A model without a price stays unpriced, and then its tokens are compared instead.
+
+To check every request as it finishes, set `SKILLAB_COST_SENTINEL=on`. An alert is a note in the reply and never stops it. It needs the audit log, so with that off it has nothing to compare.
+
+Standalone: `skillab-router cost-sentinel [--prices FILE]`, `POST /v1/cost-sentinel`, MCP tool `cost_sentinel`.
+
+The settings for all four go in `~/.skillab/watch.json`, or the file in `SKILLAB_WATCH_CONFIG`:
+
+~~~json
+{"session_quota": 20000, "warn": 0.8, "names": ["Ana Ruiz"], "cost": true, "prices": {"my-model": {"in": 1.0, "out": 2.0}}}
+~~~
+
+The prices are placeholders. The code that connects them is `src/skillab_router/watching.py`. Each check is the same file as the skill's script.
 
 ## Balance
 

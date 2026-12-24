@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,377 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,381 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -559,6 +559,126 @@
           "type": "object",
           "description": "{answers: [{id, text}], questions: [{id, text, template, slots, fallback}], seed}",
           "required": true
+        }
+      ]
+    },
+    {
+      "name": "rate_limit_guardian",
+      "description": "Rate-limit Guardian (Sentinel): compare the measured tokens of a session with its quota and answer allow, throttle (with a pause), stop or not_judged.",
+      "parameters": [
+        {
+          "name": "calls",
+          "type": "array",
+          "description": "Measured tokens per call; null when the provider gave no count",
+          "required": false
+        },
+        {
+          "name": "session_id",
+          "type": "string",
+          "description": "Check this Router session instead",
+          "required": false
+        },
+        {
+          "name": "quota",
+          "type": "number",
+          "description": "Session quota in tokens; default: the configured one",
+          "required": false
+        },
+        {
+          "name": "warn",
+          "type": "number",
+          "description": "warn",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "pii_scrubber",
+      "description": "PII Scrubber (Sentinel): replace personal data in a text (emails, phones, cards, ID numbers, addresses, listed names) with placeholders. The report never shows the values.",
+      "parameters": [
+        {
+          "name": "text",
+          "type": "string",
+          "description": "text",
+          "required": true
+        },
+        {
+          "name": "names",
+          "type": "array",
+          "description": "Names to replace",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "drift_detector",
+      "description": "Drift Detector (Sentinel): compare a skill's measured QG scores, week by week, with its QG baseline: steady, slipping, drifting or not_enough_data.",
+      "parameters": [
+        {
+          "name": "runs",
+          "type": "array",
+          "description": "QG result files, or rows with skill, date and score",
+          "required": true
+        },
+        {
+          "name": "baseline",
+          "type": "object",
+          "description": "QG baseline file, or {skill: score}",
+          "required": false
+        },
+        {
+          "name": "tolerance",
+          "type": "number",
+          "description": "tolerance",
+          "required": false
+        },
+        {
+          "name": "skill",
+          "type": "string",
+          "description": "skill",
+          "required": false
+        },
+        {
+          "name": "first_run",
+          "type": "boolean",
+          "description": "Use the first measured run for a skill without a baseline",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "cost_sentinel",
+      "description": "Cost Sentinel (Sentinel): spend per skill and per request from measured tokens and set prices, with alerts on unusual requests. Without records it reads the local audit log.",
+      "parameters": [
+        {
+          "name": "records",
+          "type": "array",
+          "description": "Requests, oldest first: skill, request, model, tokens_in, tokens_out or cost",
+          "required": false
+        },
+        {
+          "name": "prices",
+          "type": "object",
+          "description": "Price per million tokens: {model: {in, out}}",
+          "required": false
+        },
+        {
+          "name": "factor",
+          "type": "number",
+          "description": "factor",
+          "required": false
+        },
+        {
+          "name": "min_history",
+          "type": "integer",
+          "description": "min_history",
+          "required": false
+        },
+        {
+          "name": "skill",
+          "type": "string",
+          "description": "skill",
+          "required": false
         }
       ]
     },

@@ -63,6 +63,34 @@ class HallucinationFixBody(BaseModel):
     seed: dict[str, Any] | None = Field(None, description="Seed profile to check.")
 
 
+class RateLimitBody(BaseModel):
+    calls: list[int | dict[str, Any] | None] = Field([], description="Measured tokens per call, or [{tokens}]. null: the provider gave no count.")
+    session_id: str | None = Field(None, description="Check this session's measured calls instead.")
+    quota: float | None = Field(None, description="Session quota in tokens. Default: the configured one.")
+    warn: float | None = Field(None, description="Share of the quota where slowing down starts.")
+
+
+class PiiScrubberBody(BaseModel):
+    text: str = Field(..., description="The text to scrub.")
+    names: list[str] = Field([], description="Names to replace, on top of the configured ones.")
+
+
+class DriftDetectorBody(BaseModel):
+    runs: list[dict[str, Any]] = Field(..., description="QG result files, or rows with skill, date and score.")
+    baseline: dict[str, Any] | None = Field(None, description="QG baseline file, or {skill: score}.")
+    tolerance: float | None = Field(None, description="Points below the baseline that still count as steady. Default: the baseline file's.")
+    skill: str | None = None
+    first_run: bool = Field(False, description="Use the first measured run for a skill without a baseline.")
+
+
+class CostSentinelBody(BaseModel):
+    records: list[dict[str, Any]] | None = Field(None, description="Requests, oldest first: skill, request, model, tokens_in, tokens_out or cost. Default: the local audit log.")
+    prices: dict[str, Any] | None = Field(None, description="Price per million tokens: {model: {in, out}}. Default: the configured ones.")
+    factor: float | None = None
+    min_history: int | None = None
+    skill: str | None = None
+
+
 class PolyglotBody(BaseModel):
     text: str = Field(..., description="The request, in the user's own language.")
     language: str | None = Field(None, description="Language code or name. Default: detect it.")
@@ -438,6 +466,40 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from .hallucination_fix import fix
 
         return fix(body.model_dump())
+
+    def judged(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/v1/rate-limit-guardian", tags=["rate-limit-guardian"], dependencies=[Depends(auth)])
+    def rate_limit_check(body: RateLimitBody):
+        """Rate-limit Guardian: compare measured tokens with a session quota. Nothing waits and nothing is stored."""
+        from . import watching
+
+        return judged(watching.quota, router, body.calls, body.session_id, body.quota, body.warn)
+
+    @app.post("/v1/pii-scrubber", tags=["pii-scrubber"], dependencies=[Depends(auth)])
+    def pii_scrub(body: PiiScrubberBody):
+        """PII Scrubber: replace personal data in a text. The report never shows the values."""
+        from . import watching
+
+        return judged(watching.scrub_text, body.text, body.names)
+
+    @app.post("/v1/drift-detector", tags=["drift-detector"], dependencies=[Depends(auth)])
+    def drift_check(body: DriftDetectorBody):
+        """Drift Detector: compare weekly QG scores with the baseline."""
+        from .drift_detector import detect
+
+        return judged(detect, body.baseline, body.runs, body.tolerance, body.skill, body.first_run)
+
+    @app.post("/v1/cost-sentinel", tags=["cost-sentinel"], dependencies=[Depends(auth)])
+    def cost_check(body: CostSentinelBody):
+        """Cost Sentinel: spend per skill and per request, from the given requests or the local audit log."""
+        from . import watching
+
+        return judged(watching.spend, body.records, body.prices, body.factor, body.min_history, body.skill)
 
     @app.post("/v1/p-delay/resolve", tags=["p-delay"], dependencies=[Depends(auth)])
     def p_delay_resolve(body: PDelayBody):

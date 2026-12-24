@@ -88,6 +88,20 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({"text": S, "strict": {"type": "boolean", "description": "Flag unverified claims too"}}, ["text"])},
     {"name": "hallucination_fix", "description": "Hallucination Fix (Sentinel): find invented content in interview questions or a seed profile by comparing them with the person's own answers, then correct or quarantine it. Never guesses a replacement.",
      "inputSchema": _obj({"record": {"type": "object", "description": "{answers: [{id, text}], questions: [{id, text, template, slots, fallback}], seed}"}}, ["record"])},
+    {"name": "rate_limit_guardian", "description": "Rate-limit Guardian (Sentinel): compare the measured tokens of a session with its quota and answer allow, throttle (with a pause), stop or not_judged.",
+     "inputSchema": _obj({"calls": {"type": "array", "description": "Measured tokens per call; null when the provider gave no count"},
+                          "session_id": {**S, "description": "Check this Router session instead"},
+                          "quota": {"type": "number", "description": "Session quota in tokens; default: the configured one"}, "warn": {"type": "number"}})},
+    {"name": "pii_scrubber", "description": "PII Scrubber (Sentinel): replace personal data in a text (emails, phones, cards, ID numbers, addresses, listed names) with placeholders. The report never shows the values.",
+     "inputSchema": _obj({"text": S, "names": {"type": "array", "items": S, "description": "Names to replace"}}, ["text"])},
+    {"name": "drift_detector", "description": "Drift Detector (Sentinel): compare a skill's measured QG scores, week by week, with its QG baseline: steady, slipping, drifting or not_enough_data.",
+     "inputSchema": _obj({"runs": {"type": "array", "description": "QG result files, or rows with skill, date and score"},
+                          "baseline": {"type": "object", "description": "QG baseline file, or {skill: score}"}, "tolerance": {"type": "number"},
+                          "skill": S, "first_run": {"type": "boolean", "description": "Use the first measured run for a skill without a baseline"}}, ["runs"])},
+    {"name": "cost_sentinel", "description": "Cost Sentinel (Sentinel): spend per skill and per request from measured tokens and set prices, with alerts on unusual requests. Without records it reads the local audit log.",
+     "inputSchema": _obj({"records": {"type": "array", "description": "Requests, oldest first: skill, request, model, tokens_in, tokens_out or cost"},
+                          "prices": {"type": "object", "description": "Price per million tokens: {model: {in, out}}"},
+                          "factor": {"type": "number"}, "min_history": {"type": "integer"}, "skill": S})},
     {"name": "p_delay", "description": "P-Delay (Professional Delay): resolve the configurable pause before a skill runs for a tier, skill or request, from tier defaults, per-skill and per-request overrides and the style-twin delay preference. Never waits.",
      "inputSchema": _obj({"tier": {**S, "description": "handy, coding, architecture or sentinel"}, "skill": S,
                           "request_ms": {"type": "number"}, "skill_ms": {"type": "number"},
@@ -213,6 +227,22 @@ class Server:
             from .hallucination_fix import fix
 
             return fix(a["record"])
+        if name == "rate_limit_guardian":
+            from . import watching
+
+            return watching.quota(r, a.get("calls"), a.get("session_id"), a.get("quota"), a.get("warn"))
+        if name == "pii_scrubber":
+            from . import watching
+
+            return watching.scrub_text(a["text"], a.get("names"))
+        if name == "drift_detector":
+            from .drift_detector import detect
+
+            return detect(a.get("baseline"), a["runs"], a.get("tolerance"), a.get("skill"), bool(a.get("first_run")))
+        if name == "cost_sentinel":
+            from . import watching
+
+            return watching.spend(a.get("records"), a.get("prices"), a.get("factor"), a.get("min_history"), a.get("skill"))
         if name == "p_delay":
             from . import pdelay
             from .styletwin_delay import with_delay_field

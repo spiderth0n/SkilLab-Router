@@ -127,7 +127,7 @@ def test_http_cli_and_mcp():
     assert c.post("/v1/balance", json={"mix": {"baking": 2}}).status_code == 400
     assert c.get("/v1/balance/config").json()["refuse_skew"] == 0.4
     assert c.post("/v1/route", json={"request": "Name this variable", "skill": "namekit", "balance": True}).json()["balance"]["total"] == 1
-    assert "balance" in {t["name"] for t in TOOLS} and len(TOOLS) == 24
+    assert "balance" in {t["name"] for t in TOOLS} and len(TOOLS) == 28
     assert Server().call("balance", {"skills": CODING})["corrective_mix"]["remove"] == {"coding": 2}
     r = CliRunner().invoke(app, ["balance", "--mix", "coding=4,handy=1", "--fail-on-refuse"])
     assert r.exit_code == 1 and '"verdict": "refuse"' in r.output

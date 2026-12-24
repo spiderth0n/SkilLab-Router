@@ -209,6 +209,75 @@ def hallucination_fix(record: str = typer.Argument(..., help="JSON file with ans
         raise typer.Exit(1)
 
 
+def _load(path: str | None):
+    import json as _json
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    return None if path is None else _json.loads(_sys.stdin.read() if path == "-" else _Path(path).expanduser().read_text(encoding="utf-8"))
+
+
+def _judge(fn, bad: str | None = None):
+    """Print a watching Sentinel's report. Exit code 1 for the verdict that needs attention, 2 for bad input."""
+    try:
+        res = fn()
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    out(res, True)
+    if bad and res["verdict"] == bad:
+        raise typer.Exit(1)
+
+
+@app.command("rate-limit-guardian")
+def rate_limit_guardian(tokens: list[int] = typer.Argument(None, help="Measured tokens per call"),
+                        file: str = typer.Option(None, "--file", help="JSON list of calls, or - for stdin (null: no count)"),
+                        quota: float = typer.Option(None, "--quota", help="Session quota in tokens (default: the configured one)"),
+                        warn: float = typer.Option(None, "--warn", help="Share of the quota where slowing down starts")):
+    """Rate-limit Guardian: compare measured tokens with a session quota (standalone; nothing waits)."""
+    from . import watching
+
+    _judge(lambda: watching.quota(None, _load(file) if file else tokens, None, quota, warn), "stop")
+
+
+@app.command("pii-scrubber")
+def pii_scrubber(text: list[str] = typer.Argument(None, help="The text, or - to read stdin"),
+                 file: str = typer.Option(None, "--file", help="Read the text from a file"),
+                 name: list[str] = typer.Option([], "--name", help="A name to replace (repeatable)")):
+    """PII Scrubber: replace personal data in a text with placeholders."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from . import watching
+
+    if not text and not file:
+        raise typer.BadParameter("give a text or --file")
+    _judge(lambda: watching.scrub_text(_Path(file).expanduser().read_text(encoding="utf-8") if file else _sys.stdin.read() if text == ["-"] else " ".join(text), name))
+
+
+@app.command("drift-detector")
+def drift_detector(runs: list[str] = typer.Argument(..., help="QG result files (qg.json) from different weeks"),
+                   baseline: str = typer.Option(None, "--baseline", help="QG baseline file"),
+                   tolerance: float = typer.Option(None, "--tolerance", help="Points below the baseline that still count as steady"),
+                   skill: str = typer.Option(None, "--skill"),
+                   first_run: bool = typer.Option(False, "--first-run", help="Use the first measured run for a skill without a baseline")):
+    """Drift Detector: compare weekly QG scores with the QG baseline."""
+    from .drift_detector import detect
+
+    _judge(lambda: detect(_load(baseline), [_load(r) for r in runs], tolerance, skill, first_run), "drifting")
+
+
+@app.command("cost-sentinel")
+def cost_sentinel(records: str = typer.Argument(None, help="JSON list of requests, or - for stdin. Default: the local audit log"),
+                  prices: str = typer.Option(None, "--prices", help="JSON file: {model: {in, out}} per million tokens (default: the configured ones)"),
+                  factor: float = typer.Option(None, "--factor", help="Alert above this many times the usual"),
+                  min_history: int = typer.Option(None, "--min-history", help="Earlier requests a skill needs first"),
+                  skill: str = typer.Option(None, "--skill")):
+    """Cost Sentinel: spend per skill and per request, with alerts on unusual ones."""
+    from . import watching
+
+    _judge(lambda: watching.spend(_load(records), _load(prices), factor, min_history, skill), "alert")
+
+
 @app.command()
 def skimmer(text: list[str] = typer.Argument(None, help="The prompt to skim"),
             profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON with personal keyword patterns"),

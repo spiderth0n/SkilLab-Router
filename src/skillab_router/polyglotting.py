@@ -111,7 +111,7 @@ def _lines(options: list[str], code: str, translate: pg.Translate) -> tuple[list
 
 
 def finish(router: Any, res: Any, state: dict[str, Any]) -> None:
-    """After the result is checked and logged in English: translate it back and add the confirmation."""
+    """After the result is checked in English: translate it back and add the confirmation. The log entry comes later and keeps the English text."""
     sess = router.sessions.get(res.session_id)
     if not state["polyglot"]:
         if "polyglot" in sess.prefs:

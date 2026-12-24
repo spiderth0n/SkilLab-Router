@@ -235,6 +235,9 @@ def record(event: str, *, source: str = "cli", skill: str | None = None, outcome
     d.mkdir(parents=True, exist_ok=True)
     det = dict(details or {})
     det.update(fields)
+    from .watching import scrub_for_log  # the one difference with the skill's script: PII Scrubber runs before the write
+
+    det = scrub_for_log(det)
     with _Lock(d / ".audit.lock"):
         maintain(d)
         last = _last_entry(d)

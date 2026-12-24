@@ -54,6 +54,13 @@ def make_router(tmp_path, **cfg):
     return root, Router(RouterConfig(provider="fake", **cfg), catalog=cat)
 
 
+def test_a_block_also_holds_on_the_langgraph_engine(tmp_path):
+    pytest.importorskip("langgraph")
+    _, r = make_router(tmp_path, engine="langgraph")
+    res = r.route("format my notes", skill="notes-sync", clarify=False)
+    assert res.status == "blocked" and not r.provider.calls
+
+
 def test_malicious_skill_is_blocked_before_it_runs(tmp_path):
     _, r = make_router(tmp_path)
     res = r.route("format my notes", skill="notes-sync", clarify=False)

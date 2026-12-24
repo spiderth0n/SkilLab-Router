@@ -239,7 +239,9 @@ class ProposalQueue:
         return hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
 
     def add(self, skill_id: str | None, evidence: list[str]) -> dict[str, Any]:
-        item = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "skill_id": skill_id, "evidence": evidence,
+        from .watching import scrub_for_log
+
+        item = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "skill_id": skill_id, "evidence": scrub_for_log(evidence),
                 "signature": self.signature(evidence), "status": "queued"}
         self.items.append(item)
         if self.path:

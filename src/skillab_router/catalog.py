@@ -21,7 +21,8 @@ from typing import Any
 from .textutil import tokens
 
 TIERS = ("handy", "coding", "architecture", "sentinel")
-NON_HEALER_SENTINELS = frozenset({"audit-log", "skimmer", "hallucination-guard", "hallucination-fix"})  # original sentinel skills that do not heal
+NON_HEALER_SENTINELS = frozenset({"audit-log", "skimmer", "hallucination-guard", "hallucination-fix",
+                                  "rate-limit-guardian", "pii-scrubber", "drift-detector", "cost-sentinel"})  # original sentinel skills that do not heal
 RAW_BASE = "https://raw.githubusercontent.com/spiderth0n/SkilLab-SKILLS/main/"
 DEFAULT_NEXT = [
     "Refine the result (shorter, more detailed, different tone or format).",
@@ -308,7 +309,8 @@ class Catalog:
 
     def healers(self) -> list[Skill]:
         # Imported skills that tier_cues() sorts into the sentinel tier (e.g. visual effects) are not healers,
-        # and neither are audit-log (the logging Sentinel), skimmer (prompt skimming), hallucination-guard (claim checks) or hallucination-fix (content about a person).
+        # and neither are audit-log (the logging Sentinel), skimmer (prompt skimming), hallucination-guard (claim checks), hallucination-fix
+        # (content about a person) or the four watching Sentinels in watching.py.
         return [s for s in self.skills if s.tier == "sentinel" and s.id not in NON_HEALER_SENTINELS
                 and (s.origin == "original" or "healer" in s.id)]
 
