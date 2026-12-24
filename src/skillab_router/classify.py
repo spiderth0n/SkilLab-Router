@@ -203,6 +203,28 @@ def audit_log_intent(text: str) -> bool:
     return bool(AUDIT_LOG_RE.search(text or ""))
 
 
+# The watching Sentinels stay out of ordinary searches like the healers, so a request has to name one or plainly ask
+# for its job. I found out late that even "run cost sentinel" went to another skill.
+WATCHING_RES: dict[str, re.Pattern] = {
+    "rate-limit-guardian": re.compile(r"\b(session|token)s?('s)? (token )?(quota|budget)\b"
+                                      r"|\bthrottle (this|the|my) session\b", re.I),
+    "pii-scrubber": re.compile(r"\b(scrub|mask|redact|anonymi[sz]e|strip|remov(e|ing))\b.{0,30}"
+                               r"\b(personal (data|details|information)|pii)\b|\bscrub\b.{0,20}\b(emails?|phone numbers?)\b", re.I),
+    "drift-detector": re.compile(r"^(?=.*\bbaseline\b)(?=.*\b(skill|qg)\b)(?=.*\b(drift\w*|week\w*)\b)", re.I | re.S),
+    "cost-sentinel": re.compile(r"\b(spend|spent|costs?|spending)\b.{0,20}\b(per|each|every|this|that) (skill|request)\b"
+                                r"|\b(each|every|this|that|which) (skill|request)('s)? (really )?costs?\b", re.I),
+}
+
+
+def watching_intent(text: str) -> str | None:
+    """The watching Sentinel this request names or plainly asks for. Writing code about the topic is not such a request."""
+    text = text or ""
+    named = next((sid for sid in WATCHING_RES if re.search(rf"\b{sid.replace('-', '[- ]')}\b", text, re.I)), None)
+    if named or token_set(text) & (IMPLEMENTATION_WORDS | CODE_NOUNS):
+        return named
+    return next((sid for sid, rx in WATCHING_RES.items() if rx.search(text)), None)
+
+
 # Debugging a program (not a deployed production system, a browser page or an MCP server) is a job for the
 # general debugging skills, even when a specialist skill happens to mention "debug".
 DEBUG_REQUEST_WORDS = token_set("debug debugging debugger bug bugs diagnose diagnosing troubleshoot troubleshooting "
@@ -283,6 +305,8 @@ def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]
         return [("malskill", "malskill-check")]
     if audit_log_intent(text):
         return [("audit-log", "audit-log")]
+    if sid := watching_intent(text):
+        return [(sid, "watching-sentinel")]
     if cues.get("sentinel", 0) > 0:
         return []
     out = []

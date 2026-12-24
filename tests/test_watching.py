@@ -286,3 +286,51 @@ def test_a_live_session_can_be_checked(monkeypatch):
     assert client.post("/v1/rate-limit-guardian", json={"session_id": "s1"}).json()["used"] == 150
     assert client.post("/v1/rate-limit-guardian", json={"session_id": "nope"}).status_code == 422
     assert client.post("/v1/cost-sentinel", json={"records": [{"cost": -1}]}).status_code == 422
+
+
+# ------------------------------------------------------------------ asked for in words
+
+ASKED = {
+    "rate-limit-guardian": [
+        "use rate-limit guardian on this session",
+        "is this session near its token quota",
+        "I need help with keeping this session under its token quota.",
+        "Can you do a Rate-limit Guardian (Slow Down Before The Quota Runs Out) for me?",
+        "Throttle this session before the quota runs out.",
+        "How much of the session token budget is used? Slow down if it is close.",
+    ],
+    "pii-scrubber": [
+        "run pii scrubber on this text",
+        "scrub the personal data from this text",
+        "I need help with removing personal data from this message.",
+        "Can you do a PII Scrubber (Personal Data Out Before Logs And Providers) for me?",
+        "Scrub the emails and phone numbers before this goes to the log.",
+        "Mask the personal details in this transcript before we send it to a model provider.",
+    ],
+    "drift-detector": [
+        "run drift detector",
+        "has this skill drifted from its QG baseline over the last weeks",
+        "I need help with checking whether a skill has drifted from its QG baseline.",
+        "Is this skill getting worse week by week compared with its baseline?",
+        "Compare the weekly QG scores with the baseline and flag drift.",
+    ],
+    "cost-sentinel": [
+        "run cost sentinel",
+        "track spend per skill and alert me on a cost anomaly",
+        "I need help with tracking what each skill costs.",
+        "Can you do a Cost Sentinel (Spend Per Skill And Per Request) for me?",
+        "Which request cost far more than usual for this skill?",
+        "Alert me when the spend per request on a skill jumps.",
+    ],
+}
+
+
+@pytest.mark.parametrize("want, text", [(k, t) for k, ts in ASKED.items() for t in ts])
+def test_asking_in_words_reaches_the_right_one(want, text):
+    assert make().route(text).to_dict()["skill"]["id"] == want
+
+
+@pytest.mark.parametrize("text", ["write a python function that redacts PII", "cut our AWS costs", "plan my marketing budget",
+                                  "write a cold email to a client"])
+def test_neighbouring_requests_go_elsewhere(text):
+    assert ((make().route(text).to_dict().get("skill") or {}).get("id")) not in ASKED
