@@ -200,7 +200,10 @@ def hallucination_fix(record: str = typer.Argument(..., help="JSON file with ans
 
     from .hallucination_fix import fix
 
-    res = fix(_json.loads(_sys.stdin.read() if record == "-" else _Path(record).expanduser().read_text(encoding="utf-8")))
+    try:
+        res = fix(_json.loads(_sys.stdin.read() if record == "-" else _Path(record).expanduser().read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
     out(res, True)
     if res["verdict"] != "clean":
         raise typer.Exit(1)

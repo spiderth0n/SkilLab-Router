@@ -98,3 +98,12 @@ def test_hallucination_fix_over_cli_http_and_mcp(tmp_path):
     for rep in (json.loads(res.output), TestClient(create_app(r)).post("/v1/hallucination-fix", json=RECORD).json(),
                 Server(r).call("hallucination_fix", {"record": RECORD})):
         assert rep["verdict"] == "quarantined" and rep["questions"] == [] and rep["seed"]["personal_keywords"] == ["ledger"]
+
+
+def test_hallucination_fix_takes_plain_sentences(tmp_path):
+    f = tmp_path / "r.json"
+    f.write_text(json.dumps({"answers": ["I keep a ledger."], "questions": ["Do you like your ledger?"], "seed": {"personal_keywords": ["ledger", "Salesforce"]}}))
+    res = CliRunner().invoke(app, ["hallucination-fix", str(f)])
+    assert json.loads(res.output)["seed"]["personal_keywords"] == ["ledger"]
+    f.write_text("[1]")
+    assert CliRunner().invoke(app, ["hallucination-fix", str(f)]).exit_code == 2

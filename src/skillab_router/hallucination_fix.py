@@ -244,12 +244,23 @@ def fix_seed(seed: dict[str, Any], answers: dict[str, str], rules: dict[str, str
     return out, findings, quarantine
 
 
+def _items(record: dict[str, Any], key: str) -> list[tuple[int, dict[str, Any]]]:
+    """Numbered entries. Plain sentences are fine too: "I use a ledger" counts as {"text": "I use a ledger"}."""
+    if not isinstance(record, dict) or not isinstance(record.get(key) or [], list):
+        raise ValueError("send a JSON object with lists named answers and questions")
+    got = [{"text": x} if isinstance(x, str) else x for x in record.get(key) or []]
+    if not all(isinstance(x, dict) for x in got):
+        raise ValueError(f"each of the {key} must be a sentence or an object with a text")
+    return list(enumerate(got, 1))
+
+
 def fix(record: dict[str, Any], rules: dict[str, str] | None = None) -> dict[str, Any]:
     """Check a whole record. verdict: clean, corrected or quarantined."""
-    answers = {str(a["id"]): str(a.get("text", "")) for a in record.get("answers", [])}
+    answers = {str(a.get("id", f"a{i}")): str(a.get("text", "")) for i, a in _items(record, "answers")}
     questions, findings, quarantine = [], [], []
     seen: dict[str, str] = {}
-    for q in record.get("questions", []):
+    for i, q in _items(record, "questions"):
+        q = {"id": f"q{i}", **q}
         # A question may only use answers given before it, when the record says which ones those were.
         known = {k: v for k, v in answers.items() if k in q["after"]} if isinstance(q.get("after"), list) else answers
         good, found = fix_question(q, known)

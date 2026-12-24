@@ -58,8 +58,8 @@ class HallucinationGuardBody(BaseModel):
 
 
 class HallucinationFixBody(BaseModel):
-    answers: list[dict[str, Any]] = Field(..., description="What the person said: [{id, text}].")
-    questions: list[dict[str, Any]] = Field(default_factory=list, description="Questions to check: [{id, text, template, slots, fallback}].")
+    answers: list[dict[str, Any] | str] = Field(..., description="What the person said: plain sentences, or [{id, text}].")
+    questions: list[dict[str, Any] | str] = Field(default_factory=list, description="Questions to check: plain sentences, or [{id, text, template, slots, fallback}].")
     seed: dict[str, Any] | None = Field(None, description="Seed profile to check.")
 
 
