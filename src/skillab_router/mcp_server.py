@@ -35,6 +35,7 @@ TOOLS: list[dict[str, Any]] = [
                           "chain": {"type": "boolean", "description": "Run Skimmer then P-Delay before the skill runs"},
                           "guard": {"type": "boolean", "description": "Hallucination Guard: check the finished output against local facts"},
                           "polyglot": {"type": "boolean", "description": "Polyglot: work on a standardized English prompt and reply in the user's language"},
+                          "language_engine": {"type": "boolean", "description": "Language Engine: work in the user's own language, without English in between"},
                           "polyglot_chain": {"type": "boolean", "description": "Run Polyglot, then Skimmer, then P-Delay"},
                           "language": {**S, "description": "Polyglot: the request's language (code or name) instead of detection"},
                           "balance": {"type": "boolean", "description": "Balance: judge this skill with the session's recent ones before it runs"}}, ["request"])},
@@ -129,7 +130,7 @@ class Server:
             return r.route(a["request"], a.get("session_id"), a.get("context", ""), a.get("constraints"), a.get("inputs"),
                            a.get("skill"), a.get("clarify", True), a.get("runtime"),
                            delay_ms=a.get("delay_ms"), skim=a.get("skim"), pdelay=a.get("pdelay"), chain=a.get("chain"),
-                           guard=a.get("guard"), polyglot=a.get("polyglot"), polyglot_chain=a.get("polyglot_chain"),
+                           guard=a.get("guard"), polyglot=a.get("polyglot"), polyglot_chain=a.get("polyglot_chain"), language_engine=a.get("language_engine"),
                            language=a.get("language"), balance=a.get("balance")).to_dict()
         if name in ("ved_ask", "friday_ask"):  # friday_ask: deprecated alias
             from .ved import VedAdapter

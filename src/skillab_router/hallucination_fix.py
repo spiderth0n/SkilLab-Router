@@ -32,7 +32,9 @@ OTHERS = re.compile(r"\b(?:he|she|they|boss|manager|colleagues?|co-?workers?|par
                     r"likes?|prefers?|has|have|had|sends?|sent|does|do|did|works?|writes?|wants?)\b", re.I)
 NAMED_OTHER = re.compile(r"\b(?i:my|our|the) \w+ (?:uses|likes|prefers|wants|works|writes)\b|^\s*(?!I\b)[A-Z][a-z]+\s+(?:uses|used|keeps|likes|prefers|has|sends|works|writes)\b")
 SUBJECT = re.compile(r"\b(?:i|i'm|i've|we|we're|we've|my|our|me)\b", re.I)
-CLAUSE = re.compile(r"[^.!?;,\n]+[.!?;,\n]*")
+CLAUSE = re.compile("[^.!?;,\n\u0964\u060c\u061f\u061b]+[.!?;,\n\u0964\u060c\u061f\u061b]*")
+# The rules above are English. A host that knows more languages sets this to a function (text, clause) -> denied or about someone else.
+NATIVE: Any = None
 WORD = re.compile(r"[^\W_][\w'&/-]*")
 STOP = set("a an and any are as at be been before but by can could did do does each else ever first for from get give go had has have how i if in "
            "into is it its just let like look make may me more most much my next no not of on once one or our out over own people person say "
@@ -62,8 +64,8 @@ def claimable(text: str, start: int, end: int) -> bool:
     text = text.replace("\u2019", "'")
     bad = False
     for s, e, part in _clauses(text):
-        fresh = bool(SUBJECT.search(part)) or s == 0 or text[:s].rstrip()[-1:] in ".!?\n" or text[:s].rstrip().lower().endswith(("but", "though"))
-        own = bool(NEGATED.search(part) or UNREAL.search(part) or OTHERS.search(part) or NAMED_OTHER.search(part))
+        fresh = bool(SUBJECT.search(part)) or s == 0 or text[:s].rstrip()[-1:] in ".!?\n\u0964\u061f" or text[:s].rstrip().lower().endswith(("but", "though"))
+        own = bool(NEGATED.search(part) or UNREAL.search(part) or OTHERS.search(part) or NAMED_OTHER.search(part) or (NATIVE and NATIVE(text, part)))
         bad = own if fresh else (bad or own)      # "I don't use Excel, Word or Sheets": the list stays denied
         if s <= start < e:
             return not bad

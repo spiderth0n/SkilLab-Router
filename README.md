@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,381 in
+assistant), works out what the user wants, picks the right skill from the 1,382 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -55,6 +55,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Cost Sentinel](#cost-sentinel)
 - [Balance](#balance)
 - [Polyglot](#polyglot)
+- [Language Engine](#language-engine)
 - [Licence](#licence)
 
 ## Quick start
@@ -697,6 +698,22 @@ Detection uses fixed rules and no model: Unicode ranges for other scripts, commo
 Translation needs a real model, and its quality depends on that model. In a quick test with the small `qwen2.5:1.5b`, Spanish, French, Chinese, Japanese and Russian worked both ways; German, Portuguese, Arabic and Hindi requests were understood but their replies had meaning errors (Hindi replies were unusable), and Bengali, Tamil and Telugu failed. Use a larger multilingual model for those. With the offline fake model, or when a translation is not usable, Polyglot uses the original text or keeps that part in English and says so in a note. Code blocks are never translated, and links, numbers and technical terms that a translation drops are added back to the prompt. The `context` field and the structured `output` field are not translated. When it runs, the route result includes a `polyglot` object with the language, both prompts, the confirmation, the order and any part that stayed in English.
 
 Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`, `POST /v1/polyglot`, `GET /v1/polyglot/config`, MCP tool `polyglot`.
+
+## Language Engine
+
+The Language Engine keeps a request in the user's own language from start to finish, where Polyglot turns it into English and back. The router only has a hook for it (`src/skillab_router/languaging.py`). The engine is in [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/tree/SkilLab-Lingo-V1), so install that first. Off by default.
+
+It handles Hindi, Hinglish, Spanish, Tamil, Bengali and Arabic. Any other language, or a router without Lingo, falls back to Polyglot.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_LANGUAGE_ENGINE=on`, or `language_engine` in the router config |
+| Per request | CLI `route --language-engine`, HTTP `POST /v1/route` and MCP `route_request` field `language_engine`; wins over the setting above |
+| Chain | With `chain` on: Language Engine, then Skimmer, then P-Delay |
+
+The catalogue is in English, so the router looks a skill up with English words that a word list gives for the native ones. Those words are only for the lookup. The model gets the user's trimmed words and is told to answer in that language. If the skill or the router itself adds English text, such as a skill's fixed options, only that part is translated, with Polyglot's code. The result has a `language_engine` object with the language, what was trimmed, the lookup words and anything that stayed in English.
+
+How well the answer reads depends on the model.
 
 ## Encrypted backup and restore
 

@@ -1,7 +1,7 @@
 {
   "name": "skillab-router",
   "version": "0.1.0",
-  "description": "SkilLab-Router: route requests to 1,381 SkilLab skills, run them, heal failures, speech-ready replies.",
+  "description": "SkilLab-Router: route requests to 1,382 SkilLab skills, run them, heal failures, speech-ready replies.",
   "transport": "stdio",
   "command": "skillab-router-mcp",
   "args": [],
@@ -98,6 +98,12 @@
           "name": "polyglot",
           "type": "boolean",
           "description": "Polyglot: work on a standardized English prompt and reply in the user's language",
+          "required": false
+        },
+        {
+          "name": "language_engine",
+          "type": "boolean",
+          "description": "Language Engine: work in the user's own language, without English in between",
           "required": false
         },
         {

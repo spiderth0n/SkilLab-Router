@@ -45,6 +45,7 @@ class RouterConfig:
     malskill: bool = True  # MalSkill pre-execution check; SKILLAB_ROUTER_MALSKILL=0 or --no-malskill turns it off
     operator: str | None = None  # recorded when the operator picks Fix it in chat (SKILLAB_OPERATOR)
     chain_skimmer_pdelay: bool = False  # run Skimmer then P-Delay before skill execution (SKILLAB_CHAIN_SKIMMER_PDELAY=1)
+    language_engine: bool | None = None  # work in the user's own language with SkilLab-Lingo; None: SKILLAB_LANGUAGE_ENGINE and its config file
     chain_polyglot: bool = False  # run Polyglot, then Skimmer, then P-Delay (SKILLAB_CHAIN_POLYGLOT_SKIMMER_PDELAY=1)
 
     @classmethod

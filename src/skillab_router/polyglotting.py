@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from typing import Any
 
 from . import polyglot as pg
@@ -110,6 +111,41 @@ def _lines(options: list[str], code: str, translate: pg.Translate) -> tuple[list
     return [t for t, _ in each], all(ok for _, ok in each)
 
 
+def localize(router: Any, res: Any, code: str, keep: Callable[[str], bool] = lambda t: False) -> tuple[dict[str, str], list[str]]:
+    """Translate the finished result into the user's language: ({translated option: English option}, parts that stayed English).
+    keep says which text is already in that language, so it is left alone."""
+    translate = translator(router.provider)
+    options: dict[str, str] = {}
+    parts: dict[str, bool] = {}
+
+    def back(text: str) -> tuple[str, bool]:
+        return (text, True) if keep(text) else pg.translate_back(text, code, translate)
+
+    head = ""
+    body = res.display
+    if res.skill and body.startswith("**"):  # the skill card line is a name, not prose
+        head, _, body = body.partition("\n\n")
+        head += "\n\n"
+    body, parts["display"] = back(body)
+    res.display = head + body
+    if res.next_options and res.status != "needs_input":  # a pending question offers skill names: keep them as they are
+        english = [o for o in res.next_options if not keep(o)]
+        if english:
+            lines, parts["next_options"] = _lines(english, code, translate)
+            options = {t.strip(): e for t, e in zip(lines, english, strict=True)}
+            new = dict(zip(english, lines, strict=True))
+            res.next_options = [new.get(o, o) for o in res.next_options]
+    # the spoken line may already be in the language except for the options in it
+    spoken = res.speech
+    for own, english in options.items():
+        spoken = spoken.replace(english.rstrip("."), own.rstrip("."))
+    res.speech, parts["speech"] = (spoken, True) if keep(spoken) else back(res.speech)
+    if res.notes:
+        done = [back(n) for n in res.notes]
+        res.notes, parts["notes"] = [t for t, _ in done], all(ok for _, ok in done)
+    return options, [k for k, ok in parts.items() if not ok]
+
+
 def finish(router: Any, res: Any, state: dict[str, Any]) -> None:
     """After the result is checked in English: translate it back and add the confirmation. The log entry comes later and keeps the English text."""
     sess = router.sessions.get(res.session_id)
@@ -132,24 +168,7 @@ def finish(router: Any, res: Any, state: dict[str, Any]) -> None:
         info["note"] = f"Polyglot used your original text ({prep['note']})."
     options: dict[str, str] = {}
     if code != "en" and not getattr(router.provider, "offline", False):
-        translate = translator(router.provider)
-        parts: dict[str, bool] = {}
-        head = ""
-        body = res.display
-        if res.skill and body.startswith("**"):  # the skill card line is a name, not prose
-            head, _, body = body.partition("\n\n")
-            head += "\n\n"
-        body, parts["display"] = pg.translate_back(body, code, translate)
-        res.display = head + body
-        res.speech, parts["speech"] = pg.translate_back(res.speech, code, translate)
-        if res.next_options and res.status != "needs_input":  # a pending question offers skill names: keep them as they are
-            english = list(res.next_options)
-            res.next_options, parts["next_options"] = _lines(english, code, translate)
-            options = {t.strip(): e for t, e in zip(res.next_options, english, strict=True)}
-        if res.notes:
-            done = [pg.translate_back(n, code, translate) for n in res.notes]
-            res.notes, parts["notes"] = [t for t, _ in done], all(ok for _, ok in done)
-        info["untranslated"] = [k for k, ok in parts.items() if not ok]
+        options, info["untranslated"] = localize(router, res, code)
         info["translated_reply"] = not info["untranslated"]
         if info["untranslated"]:
             info["note"] = (info["note"] + " Part of the reply stayed in English: " + ", ".join(info["untranslated"]) + ".").strip()

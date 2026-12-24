@@ -12,6 +12,7 @@ from typing import Any, TypedDict
 
 class RouterState(TypedDict, total=False):
     request: str
+    lang: Any
     session_id: str
     context: str
     constraints: list

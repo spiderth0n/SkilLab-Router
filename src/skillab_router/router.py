@@ -56,6 +56,7 @@ class RouteResult:
     pacing: dict[str, Any] | None = None  # set when Skimmer and/or P-Delay acted on this request
     hallucination_guard: dict[str, Any] | None = None  # set when Hallucination Guard checked this result
     polyglot: dict[str, Any] | None = None  # set when Polyglot handled this request
+    language_engine: dict[str, Any] | None = None  # set when the Language Engine handled this request
     balance: dict[str, Any] | None = None  # set when Balance judged the skill mix before this skill ran
     rate_limit: dict[str, Any] | None = None  # set when a session quota is on and a model was called
     cost: dict[str, Any] | None = None  # set when Cost Sentinel compared this run with earlier ones
@@ -68,6 +69,8 @@ class RouteResult:
             d.pop("hallucination_guard", None)  # unchanged shape when the guard is off
         if d.get("polyglot") is None:
             d.pop("polyglot", None)  # unchanged shape when Polyglot is off
+        if d.get("language_engine") is None:
+            d.pop("language_engine", None)  # unchanged shape when the Language Engine is off
         if d.get("balance") is None:
             d.pop("balance", None)  # unchanged shape when Balance is off
         for key in ("rate_limit", "cost"):
@@ -213,6 +216,7 @@ class Router:
         return res
 
     _picked_text = ""
+    _lang: dict[str, Any] | None = None  # the user's language and catalogue words, when the Language Engine handled this request
 
     def handle_suggestion(self, text: str, session_id: str | None) -> RouteResult | None:
         """If text is one of the suggestions from the previous reply, act on it directly (never classify it)."""
@@ -311,13 +315,16 @@ class Router:
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
               runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
               pdelay: bool | None = None, chain: bool | None = None, guard: bool | None = None, polyglot: bool | None = None,
-              polyglot_chain: bool | None = None, language: str | None = None, balance: bool | None = None) -> RouteResult:
+              polyglot_chain: bool | None = None, language: str | None = None, balance: bool | None = None,
+              language_engine: bool | None = None) -> RouteResult:
         poly = None
         if getattr(self, "_audit_depth", 0) == 0:
-            from . import polyglotting
+            from . import languaging, polyglotting
 
             watching.start(self, session_id)
-            poly = polyglotting.begin(self, request, session_id, {"polyglot": polyglot, "polyglot_chain": polyglot_chain, "language": language})
+            native = languaging.begin(self, request, session_id, language_engine, {"polyglot": polyglot, "polyglot_chain": polyglot_chain, "language": language})
+            self._lang = languaging.for_graph(native["state"])
+            poly = polyglotting.begin(self, native["request"], session_id, native["polyglot"])
             request = poly["request"]
             chain = True if chain is None and poly["chain"] else chain
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
@@ -330,6 +337,7 @@ class Router:
             self._guard_result(res, guard)
             asked = res.request  # what was routed; Polyglot puts the user's own words back
             polyglotting.finish(self, res, poly)
+            languaging.finish(self, res, native["state"])
             watching.finish(self, res)
             watching.watch_cost(res, self._audit_result(res, asked))
         return res
@@ -337,11 +345,13 @@ class Router:
     def resume(self, session_id: str, answer: str) -> RouteResult:
         poly = None
         if getattr(self, "_audit_depth", 0) == 0:
-            from . import polyglotting
+            from . import languaging, polyglotting
 
             watching.start(self, session_id)
-            poly = polyglotting.begin(self, answer, session_id, {})
-            answer = poly["request"]
+            native = languaging.begin(self, answer, session_id, None, {})
+            self._lang = languaging.for_graph(native["state"])
+            poly = polyglotting.begin(self, native["request"], session_id, native["polyglot"])
+            answer = (self._lang or {}).get("query") or poly["request"]  # skill names are English: match them by catalogue words
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._resume(session_id, answer)
@@ -351,6 +361,7 @@ class Router:
             self._guard_result(res, self.sessions.get(session_id).prefs.get("guard"))
             asked = res.request  # what was routed; Polyglot puts the user's own words back
             polyglotting.finish(self, res, poly)
+            languaging.finish(self, res, native["state"])
             watching.finish(self, res)
             watching.watch_cost(res, self._audit_result(res, asked))
         return res
@@ -445,7 +456,7 @@ class Router:
                 return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
                  "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime,
-                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}, "balance_opt": balance}
+                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}, "balance_opt": balance, "lang": self._lang}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def _resume(self, session_id: str, answer: str) -> RouteResult:
@@ -547,6 +558,10 @@ class Router:
                       "skill_id": skill.id, "reason": "skill named by the caller", "classifier": "explicit",
                       "candidates": [{**skill.brief(), "score": 0.0, "matched": []}], "tier_cues": {}}
             return {"intent": intent, "skill_id": skill.id}
+        query = (s.get("lang") or {}).get("query")
+        if query is not None:  # native request: the catalogue is searched with the engine's words, the request itself stays as it is
+            d = self.classifier.classify(query, allow_meta=False).to_dict()
+            return {"intent": d, "skill_id": d.get("skill_id")}
         intent = self.classifier.classify(s["request"], allow_meta=True)
         if intent.kind == "meta" and intent.action == "followup" and not s.get("last_skill"):
             intent = self.classifier.classify(s["request"], allow_meta=False)
@@ -690,12 +705,12 @@ class Router:
         request = s["request"]
         info: dict[str, Any] = {}
         if p["skim"]:
-            from . import skimmer
+            from . import languaging, skimmer
 
             profile = self._style_profile()
             cfg = skimmer.load_config()
             res = skimmer.skim(request, profile, personal=list(cfg.get("personal_keywords") or []),
-                               drop_repeats=bool(cfg.get("drop_repeats", True)))
+                               drop_repeats=bool(cfg.get("drop_repeats", True)), pack=languaging.pack(s.get("lang")))
             if res["skimmed"]:
                 request = res["skimmed"]
             info["skimmer"] = {"original": res["original"], "skimmed": request, "keywords": res["keywords"],
@@ -745,6 +760,10 @@ class Router:
         if s.get("runtime"):
             call.runtime = s["runtime"]
         call.system += self._style_note(skill)
+        if s.get("lang"):
+            from .languaging import answer_note
+
+            call.system += answer_note(s["lang"])
         block = self.malskill.check(skill)
         if block:  # MalSkill pre-execution check: a malicious skill never runs
             return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block,
@@ -847,7 +866,7 @@ class Router:
         speech = to_speech(summary or output.get("response", ""), self.config.speech_max_words)
         if status == "degraded":
             speech = to_speech(speech + " " + notes[0] if notes else speech, self.config.speech_max_words + 15)
-        spoken = (speech + " " + speak_options(opts)).strip()
+        spoken = (speech + " " + (", ".join(o.rstrip(".") for o in opts[:2]) + "." if s.get("lang") else speak_options(opts))).strip()
         header = f"**{skill.name}** ({skill.tier}/{skill.category})\n\n" if skill and status not in ("meta", "cancelled") else ""
         display = header + (output.get("response") or summary)
         result = RouteResult(

@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -93,19 +94,27 @@ def _protected_spans(text: str) -> list[tuple[int, int]]:
     return [(m.start(), m.end()) for m in PROTECT_RE.finditer(text)]
 
 
-def tokenize(text: str) -> list[dict[str, Any]]:
-    """Split into word chunks (a word plus the punctuation glued to it)."""
+def tokenize(text: str, split: Callable[[str], list[str]] | None = None) -> list[dict[str, Any]]:
+    """Split into word chunks (a word plus the punctuation glued to it). split cuts a chunk further, for text written
+    without spaces; the later parts are marked "glue" so they are joined again without a space."""
     spans = _protected_spans(text)
     raw_chunks: list[dict[str, Any]] = []
+    parts: list[tuple[int, str, bool]] = []
     for m in TOKEN_RE.finditer(text):
-        raw = m.group(0)
+        at, cut = m.start(), [m.group(0)]
+        if split and not cut[0].isspace() and not any(a <= at < b for a, b in spans):
+            cut = split(cut[0])
+        for k, raw in enumerate(cut):
+            parts.append((at, raw, k > 0))
+            at += len(raw)
+    for at, raw, glue in parts:
         if raw.isspace():
             raw_chunks.append({"kind": "space", "text": raw})
             continue
-        prot = any(a <= m.start() < b for a, b in spans)
+        prot = any(a <= at < b for a, b in spans)
         if prot:
             raw_chunks.append({"kind": "word", "text": raw, "core": raw, "prefix": "", "suffix": "", "protected": True,
-                               "drop": False})
+                               "drop": False, "glue": glue, "at": at})
             continue
         i, j = 0, len(raw)
         while i < j and not _is_word_char(raw[i]):
@@ -116,7 +125,7 @@ def tokenize(text: str) -> list[dict[str, Any]]:
             raw_chunks.append({"kind": "punct", "text": raw})
             continue
         raw_chunks.append({"kind": "word", "text": raw, "prefix": raw[:i], "core": raw[i:j], "suffix": raw[j:],
-                           "protected": False, "drop": False})
+                           "protected": False, "drop": False, "glue": glue, "at": at + i})
     out: list[dict[str, Any]] = []
     pending_prefix = ""
     for k, c in enumerate(raw_chunks):
@@ -159,16 +168,23 @@ def _guarded(w: dict[str, Any]) -> bool:
     return bool(w["protected"] or w.get("personal"))
 
 
-def skim(text: str, profile: Any = None, personal: list[str] | None = None, drop_repeats: bool = True) -> dict[str, Any]:
-    """Return {"original", "skimmed", "keywords", "removed", "personal_kept"}."""
+def skim(text: str, profile: Any = None, personal: list[str] | None = None, drop_repeats: bool = True,
+         pack: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return {"original", "skimmed", "keywords", "removed", "personal_kept"}.
+
+    pack adds the words of one more language to the English rules (the Language Engine builds it): "filler" (polite words
+    and phrases), "stop" (words that are no keyword) and "split" (for text without spaces). The result then also has
+    "spans", the place of each keyword in the text.
+    """
+    pack = pack or {}
     text = text or ""
     patterns = list(dict.fromkeys([_norm(p) for p in (personal or []) if p.strip()] + personal_patterns(profile)))
-    words = tokenize(text)
+    words = tokenize(text, pack.get("split"))
     _guard_personal(words, patterns)
     norms = [_norm(w["core"]) for w in words]
 
     # 1. multi-word filler phrases, longest first
-    phrases = sorted((p.split() for p in FILLER_PHRASES), key=len, reverse=True)
+    phrases = sorted((_norm(p).split() for p in [*FILLER_PHRASES, *pack.get("filler", ())]), key=len, reverse=True)
     pos = 0
     while pos < len(words):
         hit = 0
@@ -224,14 +240,15 @@ def skim(text: str, profile: Any = None, personal: list[str] | None = None, drop
     for idx, w in enumerate(kept):
         piece = w["text"]
         if idx == 0 and words and words[0]["drop"]:
-            piece = re.sub(r"^[,;:]+\s*", "", piece)
+            piece = re.sub(r"^[,;:\uff0c\u3001\u060c]+\s*", "", piece)
         pieces.append(piece)
-    skimmed = " ".join(p for p in pieces if p)
+    skimmed = "".join(("" if w["glue"] or not i else " ") + p for i, (w, p) in enumerate(zip(kept, pieces, strict=True)) if p)
     if kept and words[-1]["drop"]:
+        skimmed = skimmed.rstrip(",\u3001\uff0c\u060c")
         # the final punctuation belonged to removed trailing filler ("...? Thanks!") -> keep the sentence end
         tail = words[-1].get("suffix", "")
-        end = "".join(ch for ch in tail if ch in "?!.)")
-        if end and not skimmed.endswith(tuple("?!.\u2026")):
+        end = "".join(ch for ch in tail if ch in "?!.)\u0964\u3002\uff1f\uff01\u061f")
+        if end and not skimmed.endswith(tuple("?!.\u2026\u0964\u3002\uff1f\uff01\u061f")):
             skimmed += end[-1]
         elif end and skimmed.endswith(tuple("?!.\u2026")) and end[-1] in ")":
             skimmed += end[-1]
@@ -243,16 +260,19 @@ def skim(text: str, profile: Any = None, personal: list[str] | None = None, drop
         for w in words:
             w["drop"] = False
 
+    stop = STOP_KEYWORDS | {_norm(w) for w in pack.get("stop", ())}
     keywords: list[str] = []
+    spans: list[list[int]] = []
     seen: set[str] = set()
     for w in kept:
         core = w["core"]
-        if _norm(core) not in seen and _norm(core) not in STOP_KEYWORDS:
+        if _norm(core) not in seen and _norm(core) not in stop:
             seen.add(_norm(core))
             keywords.append(core)
+            spans.append([w["at"], w["at"] + len(core)])
     return {"original": text, "skimmed": skimmed, "keywords": keywords,
             "removed": [w["core"] for w in words if w["drop"]],
-            "personal_kept": [w["core"] for w in kept if w.get("personal")]}
+            "personal_kept": [w["core"] for w in kept if w.get("personal")], **({"spans": spans} if pack else {})}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -66,10 +66,10 @@ def _show(res, as_json: bool, speech_only: bool = False) -> None:
 
 
 def _check_language(value: str | None) -> None:
-    from .polyglot import language_code
+    from .languaging import check_language
 
     try:
-        language_code(value)
+        check_language(value)
     except ValueError as exc:
         raise typer.BadParameter(str(exc), param_hint="--language") from exc
 
@@ -87,6 +87,7 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs"),
           guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts"),
           polyglot: bool = typer.Option(None, "--polyglot/--no-polyglot", help="Polyglot: write in your own language and get the reply in it"),
+          language_engine: bool = typer.Option(None, "--language-engine/--no-language-engine", help="Language Engine: work in your own language, without English in between"),
           polyglot_chain: bool = typer.Option(None, "--polyglot-chain/--no-polyglot-chain", help="Run Polyglot, then Skimmer, then P-Delay"),
           language: str = typer.Option(None, "--language", help="Polyglot: the request's language (code or name) instead of detection"),
           balance: bool = typer.Option(None, "--balance/--no-balance", help="Balance: judge this skill with the session's recent ones before it runs")):
@@ -94,7 +95,7 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
     _check_language(language)
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
                          runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain,
-                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language, balance=balance)
+                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language, balance=balance, language_engine=language_engine)
     _show(res, as_json, speech)
 
 

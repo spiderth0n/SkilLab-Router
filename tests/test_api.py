@@ -11,7 +11,7 @@ def client(router):
 
 def test_health_info_openapi_and_pwa(client):
     assert client.get("/healthz").json()["ok"]
-    assert client.get("/v1/info").json()["catalog"]["total"] == 1381
+    assert client.get("/v1/info").json()["catalog"]["total"] == 1382
     paths = client.get("/openapi.json").json()["paths"]
     for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/ved", "/mcp"):
         assert p in paths

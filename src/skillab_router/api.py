@@ -34,6 +34,7 @@ class RouteBody(BaseModel):
     chain: bool | None = Field(None, description="Run Skimmer then P-Delay before the skill runs.")
     guard: bool | None = Field(None, description="Hallucination Guard: check the finished output against local facts.")
     polyglot: bool | None = Field(None, description="Polyglot: work on a standardized English prompt and reply in the user's language.")
+    language_engine: bool | None = Field(None, description="Language Engine: work in the user's own language, without English in between.")
     polyglot_chain: bool | None = Field(None, description="Run Polyglot, then Skimmer, then P-Delay.")
     language: str | None = Field(None, description="Polyglot: the request's language (code or name). Default: detect it.")
     balance: bool | None = Field(None, description="Balance: judge this skill with the session's recent ones before it runs. Advice only.")
@@ -231,7 +232,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
                                 body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
                                 chain=body.chain, guard=body.guard, polyglot=body.polyglot,
-                                polyglot_chain=body.polyglot_chain, language=body.language,
+                                polyglot_chain=body.polyglot_chain, language=body.language, language_engine=body.language_engine,
                                 balance=body.balance).to_dict()
         except ValueError as exc:  # an unknown Polyglot language
             raise HTTPException(400, str(exc)) from exc
