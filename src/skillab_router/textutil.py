@@ -18,6 +18,8 @@ _SUFFIXES = ("ization", "isation", "ations", "ation", "ments", "ment", "ings", "
              "ers", "er", "ed", "es", "ly", "s")
 
 
+# This stemmer is ugly but it works, don't refactor: it strips one suffix from a fixed list, so "coding"
+# becomes "cod" and "files" becomes "fil". The routing scores were tuned against exactly this behaviour.
 def stem(word: str) -> str:
     """A tiny, deterministic suffix stripper (not Porter, but stable across platforms)."""
     w = word.strip(".-")

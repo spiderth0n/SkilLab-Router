@@ -23,13 +23,16 @@ class FireboxRouterRuntime:
     """Adapts skillab_firebox.FireboxRuntime to the Router's runtime interface; Firebox errors become ProviderError."""
 
     name = "firebox"
+    accepts_profile = True
 
     def __init__(self, inner: Any, error_types: tuple[type[BaseException], ...], blocked_type: type[BaseException]):
         self.inner, self._errors, self._blocked = inner, error_types, blocked_type
 
-    def complete(self, provider: Any, messages: list[dict], max_tokens: int = 1200, json_mode: bool = False) -> Completion:
+    def complete(self, provider: Any, messages: list[dict], max_tokens: int = 1200, json_mode: bool = False,
+                 profile: dict[str, Any] | None = None) -> Completion:
+        extra = {"profile": profile} if profile else {}     # an older SkilLab-Firebox still works when there is none
         try:
-            return self.inner.complete(provider, messages, max_tokens=max_tokens, json_mode=json_mode)
+            return self.inner.complete(provider, messages, max_tokens=max_tokens, json_mode=json_mode, **extra)
         except self._blocked as exc:
             raise ProviderError(f"firebox: skill blocked, not run: {exc}") from exc
         except self._errors as exc:

@@ -116,3 +116,12 @@ def fake_mcp_command(skills_repo, tmp_path) -> list[str]:
     script = tmp_path / "fake_mcp.py"
     script.write_text(FAKE_MCP, encoding="utf-8")
     return [sys.executable, str(script), str(skills_repo / "skills.manifest.json")]
+
+
+# Style-twin review state lives in a temp dir during tests, never in ~/.skillab.
+def pytest_configure(config):
+    import os
+    import tempfile
+
+    if not os.environ.get("SKILLAB_STYLETWIN_STATE"):
+        os.environ["SKILLAB_STYLETWIN_STATE"] = os.path.join(tempfile.mkdtemp(prefix="skillab-styletwin-test-"), "review.json")

@@ -12,6 +12,7 @@ from typing import Any, TypedDict
 
 class RouterState(TypedDict, total=False):
     request: str
+    lang: Any
     session_id: str
     context: str
     constraints: list
@@ -35,6 +36,12 @@ class RouterState(TypedDict, total=False):
     detections: list
     detections_all: list
     heals: list
+    malskill_block: Any
+    rate_stop: Any
+    pacing: Any
+    pacing_opts: Any
+    balance: Any
+    balance_opt: Any
     result: Any
     _trace: list
 

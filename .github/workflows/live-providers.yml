@@ -1,13 +1,10 @@
 name: Live providers (opt-in)
 
-# Manual only (nightly.yml is the scheduled run). Calls real model APIs with repository secrets, if they are set. Not part of the required CI checks.
+# Manual only (nightly.yml is the scheduled run). Runs the keyless local Ollama integration tests.
+# Uses only GitHub's built-in per-run GITHUB_TOKEN: no repository secrets, API keys or other environment secrets.
+# Not part of the required CI checks.
 on:
   workflow_dispatch:
-    inputs:
-      providers:
-        description: "pytest -m expression, e.g. openai or anthropic or cloudflare"
-        default: "openai or anthropic or cloudflare or ollama or xai or gemini or emergent"
-        required: true
 
 permissions:
   contents: read
@@ -21,15 +18,5 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[dev]"
-      - name: Integration tests (each provider skips itself when its secrets are missing)
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          OLLAMA_HOST: ${{ secrets.OLLAMA_HOST }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY }}
-          EMERGENT_BASE_URL: ${{ secrets.EMERGENT_BASE_URL }}
-        run: python -m pytest -v -rs -m "integration and (${{ inputs.providers }})" tests/integration
+      - name: Ollama integration tests (keyless; skipped when no local Ollama answers)
+        run: python -m pytest -v -rs -m "integration and ollama" tests/integration

@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import __version__
+from . import __version__, watching
 from .catalog import Catalog, Skill, load_catalog
 from .classify import Intent, KeywordClassifier, LLMClassifier
 from .config import RouterConfig
@@ -25,6 +25,7 @@ from .sentinel import Detection, ProposalQueue, Sentinel
 from .session import SessionStore
 from .speech import speak_options, to_speech
 from .textutil import token_set
+from .watching import Meter, WatchedProvider
 
 ORDINALS = {"1": 0, "one": 0, "first": 0, "2": 1, "two": 1, "second": 1, "3": 2, "three": 2, "third": 2}
 EXAMPLES = ["Write a cold email to a new sales lead.", "Review my Python function for bugs.",
@@ -52,9 +53,30 @@ class RouteResult:
     version: str = __version__
     sandbox: dict[str, Any] | None = None  # set when the skill call ran in a runtime (e.g. a Firecracker microVM)
     malskill: dict[str, Any] | None = None  # set when MalSkill stopped the skill before it ran
+    pacing: dict[str, Any] | None = None  # set when Skimmer and/or P-Delay acted on this request
+    hallucination_guard: dict[str, Any] | None = None  # set when Hallucination Guard checked this result
+    polyglot: dict[str, Any] | None = None  # set when Polyglot handled this request
+    language_engine: dict[str, Any] | None = None  # set when the Language Engine handled this request
+    balance: dict[str, Any] | None = None  # set when Balance judged the skill mix before this skill ran
+    rate_limit: dict[str, Any] | None = None  # set when a session quota is on and a model was called
+    cost: dict[str, Any] | None = None  # set when Cost Sentinel compared this run with earlier ones
 
     def to_dict(self) -> dict[str, Any]:
-        return dict(self.__dict__)
+        d = dict(self.__dict__)
+        if d.get("pacing") is None:
+            d.pop("pacing", None)  # unchanged shape when neither Skimmer nor P-Delay acted
+        if d.get("hallucination_guard") is None:
+            d.pop("hallucination_guard", None)  # unchanged shape when the guard is off
+        if d.get("polyglot") is None:
+            d.pop("polyglot", None)  # unchanged shape when Polyglot is off
+        if d.get("language_engine") is None:
+            d.pop("language_engine", None)  # unchanged shape when the Language Engine is off
+        if d.get("balance") is None:
+            d.pop("balance", None)  # unchanged shape when Balance is off
+        for key in ("rate_limit", "cost"):
+            if d.get(key) is None:
+                d.pop(key, None)  # unchanged shape without a session quota or Cost Sentinel
+        return d
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> RouteResult:
@@ -75,12 +97,17 @@ class Router:
         self.config = config or RouterConfig()
         cfg = self.config
         self.catalog = catalog or load_catalog(cfg.catalog, cfg.skills_path, cfg.fetch_remote_skill_md)
-        self.provider = provider or make_provider(cfg.provider)
+        # every model call goes through the watching Sentinels: quota before, personal data around, token count after
+        self.meter = Meter()
+        self.provider = WatchedProvider(provider or make_provider(cfg.provider), self.meter, lambda: self.sleeper)
         kw = KeywordClassifier(self.catalog, cfg.min_score, cfg.ambiguity_margin, cfg.allow_sentinel_routing)
         self.classifier = classifier or (LLMClassifier(kw, self.provider) if cfg.classifier == "llm" else kw)
         self.quarantined = apply_quarantine(self.catalog)  # quarantined skills are never routed or run
         self.malskill = MalSkillGate(self.catalog, cfg.malskill)
         self.executor = SkillExecutor(self.catalog, self.provider)
+        import time as _time
+
+        self.sleeper = _time.sleep  # P-Delay waits through this; tests inject a recorder
         state_dir = cfg.state_dir if cfg.persist_sessions else None
         self.sentinel = Sentinel(self.catalog, cfg.context_budget_tokens,
                                  ProposalQueue(state_dir / "sentinel" / "unclassified.jsonl" if state_dir else None))
@@ -189,6 +216,7 @@ class Router:
         return res
 
     _picked_text = ""
+    _lang: dict[str, Any] | None = None  # the user's language and catalogue words, when the Language Engine handled this request
 
     def handle_suggestion(self, text: str, session_id: str | None) -> RouteResult | None:
         """If text is one of the suggestions from the previous reply, act on it directly (never classify it)."""
@@ -285,40 +313,87 @@ class Router:
 
     def route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
-              runtime: str | None = None) -> RouteResult:
+              runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
+              pdelay: bool | None = None, chain: bool | None = None, guard: bool | None = None, polyglot: bool | None = None,
+              polyglot_chain: bool | None = None, language: str | None = None, balance: bool | None = None,
+              language_engine: bool | None = None) -> RouteResult:
+        poly = None
+        if getattr(self, "_audit_depth", 0) == 0:
+            from . import languaging, polyglotting
+
+            watching.start(self, session_id)
+            native = languaging.begin(self, request, session_id, language_engine, {"polyglot": polyglot, "polyglot_chain": polyglot_chain, "language": language})
+            self._lang = languaging.for_graph(native["state"])
+            poly = polyglotting.begin(self, native["request"], session_id, native["polyglot"])
+            request = poly["request"]
+            chain = True if chain is None and poly["chain"] else chain
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
-            res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime)
+            res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime,
+                              delay_ms=delay_ms, skim=skim, pdelay=pdelay, chain=chain, balance=balance)
         finally:
             self._audit_depth -= 1
         if self._audit_depth == 0:
-            self._audit_result(res)
+            self._guard_result(res, guard)
+            asked = res.request  # what was routed; Polyglot puts the user's own words back
+            polyglotting.finish(self, res, poly)
+            languaging.finish(self, res, native["state"])
+            watching.finish(self, res)
+            watching.watch_cost(res, self._audit_result(res, asked))
         return res
 
     def resume(self, session_id: str, answer: str) -> RouteResult:
+        poly = None
+        if getattr(self, "_audit_depth", 0) == 0:
+            from . import languaging, polyglotting
+
+            watching.start(self, session_id)
+            native = languaging.begin(self, answer, session_id, None, {})
+            self._lang = languaging.for_graph(native["state"])
+            poly = polyglotting.begin(self, native["request"], session_id, native["polyglot"])
+            answer = (self._lang or {}).get("query") or poly["request"]  # skill names are English: match them by catalogue words
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._resume(session_id, answer)
         finally:
             self._audit_depth -= 1
         if self._audit_depth == 0:
-            self._audit_result(res)
+            self._guard_result(res, self.sessions.get(session_id).prefs.get("guard"))
+            asked = res.request  # what was routed; Polyglot puts the user's own words back
+            polyglotting.finish(self, res, poly)
+            languaging.finish(self, res, native["state"])
+            watching.finish(self, res)
+            watching.watch_cost(res, self._audit_result(res, asked))
         return res
 
-    def _audit_result(self, res: RouteResult) -> None:
+    def _guard_result(self, res: RouteResult, opt: bool | None) -> None:
+        """Hallucination Guard (opt-in): check the finished result against local facts before it is returned."""
+        from .guarding import plan, review
+
+        sess = self.sessions.get(res.session_id)
+        keep = opt if res.status == "needs_input" else None  # a per-request choice also covers the answer to a pending question
+        if sess.prefs.get("guard") != keep:
+            sess.prefs["guard"] = keep
+            self.sessions.save(sess)
+        if plan(opt):
+            review(self.catalog, res)
+
+    def _audit_result(self, res: RouteResult, asked: str) -> bool:
         """Write the routing decision, MalSkill verdict, skill execution and heal attempts to the local audit log.
 
         Local only and never fatal: a log problem never changes the reply. SKILLAB_AUDIT_LOG=off turns it off.
+        True when this request's skill run is in the log, so Cost Sentinel can compare it.
         """
+        logged = False
         from . import auditlog
 
         if not auditlog.enabled():
-            return
+            return False
         try:
             skill_id = (res.skill or {}).get("id") or (res.malskill or {}).get("skill_id")
             intent = res.intent or {}
             auditlog.record("routing_decision", source="router", skill=skill_id, outcome=res.status, session=res.session_id,
-                            details={"request": res.request, "intent": intent.get("kind"), "action": intent.get("action"),
+                            details={"request": asked, "intent": intent.get("kind"), "action": intent.get("action"),
                                      "tier": (res.skill or {}).get("tier"),
                                      "candidates": [c.get("id") for c in (res.candidates or [])[:3]]})
             verdict = self.malskill.verdicts.get(skill_id or "")
@@ -334,7 +409,9 @@ class Router:
                 auditlog.record("skill_execution", source="router", skill=skill_id,
                                 outcome="blocked" if res.malskill else res.status, session=res.session_id,
                                 details={"attempts": sent.get("attempts", 0), "provider": (res.provider or {}).get("name"),
+                                         "model": (res.provider or {}).get("model"), **self.meter.total(),
                                          "runtime": (res.sandbox or {}).get("runtime") if res.sandbox else None})
+                logged = not res.malskill
             heals = sent.get("heals") or []
             for h in heals:
                 healer = h.get("healer") or {}
@@ -348,10 +425,12 @@ class Router:
                                          "unresolved": [d.get("cls") for d in (sent.get("unresolved") or [])]})
         except Exception:  # noqa: BLE001 - logging must never break routing
             pass
+        return logged
 
     def _route(self, request: str, session_id: str | None = None, context: str = "", constraints: list[str] | None = None,
               inputs: dict[str, Any] | None = None, skill: str | None = None, clarify: bool = True,
-              runtime: str | None = None) -> RouteResult:
+              runtime: str | None = None, *, delay_ms: float | None = None, skim: bool | None = None,
+              pdelay: bool | None = None, chain: bool | None = None, balance: bool | None = None) -> RouteResult:
         sid = session_id or SessionStore.new_id()
         if skill is None:
             if session_id and sess_awaiting(self, session_id) and not self._NUMBER.match(request or ""):
@@ -376,7 +455,8 @@ class Router:
             if acted is not None:
                 return acted
         state = {"request": (request or "").strip(), "session_id": sid, "context": context or "", "constraints": list(constraints or []),
-                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime}
+                 "inputs": dict(inputs or {}), "skill_hint": skill, "clarify": clarify, "runtime": runtime,
+                 "pacing_opts": {"delay_ms": delay_ms, "skim": skim, "pdelay": pdelay, "chain": chain}, "balance_opt": balance, "lang": self._lang}
         return self._finish(self.engine.invoke(state, thread_id=sid))
 
     def _resume(self, session_id: str, answer: str) -> RouteResult:
@@ -423,7 +503,7 @@ class Router:
         cls = failure_class or self._guess_class(failure)
         healer = healer_id_for(cls, target.tier)
         req = f"Diagnose the {cls.replace('_', ' ')} failure in the {target.id} skill and propose a patch. Evidence: {failure}"
-        return self.route(req, session_id=session_id, skill=healer, clarify=False,
+        return self.route(req, session_id=session_id, skill=healer, clarify=False, polyglot=False, balance=False,
                           inputs={"skill_path": target.path, "results_path": results_path or ""})
 
     @staticmethod
@@ -464,7 +544,8 @@ class Router:
         sess = self.sessions.get(s["session_id"])
         last = sess.last_result or {}
         transient = {"status": None, "output": None, "meta_result": None, "followup": False, "heals": [], "detections": [],
-                     "detections_all": [], "attempt": None, "attempts": 0, "skill_id": None, "result": None, "call": None}
+                     "detections_all": [], "attempt": None, "attempts": 0, "skill_id": None, "result": None, "call": None,
+                     "balance": None}
         return {**transient, "history": sess.history_text(), "last_skill": sess.last_skill,
                 "last_response": (last.get("output") or {}).get("response", ""), "last_result": last or None,
                 "last_request": sess.prefs.get("last_request", "")}
@@ -477,6 +558,10 @@ class Router:
                       "skill_id": skill.id, "reason": "skill named by the caller", "classifier": "explicit",
                       "candidates": [{**skill.brief(), "score": 0.0, "matched": []}], "tier_cues": {}}
             return {"intent": intent, "skill_id": skill.id}
+        query = (s.get("lang") or {}).get("query")
+        if query is not None:  # native request: the catalogue is searched with the engine's words, the request itself stays as it is
+            d = self.classifier.classify(query, allow_meta=False).to_dict()
+            return {"intent": d, "skill_id": d.get("skill_id")}
         intent = self.classifier.classify(s["request"], allow_meta=True)
         if intent.kind == "meta" and intent.action == "followup" and not s.get("last_skill"):
             intent = self.classifier.classify(s["request"], allow_meta=False)
@@ -575,14 +660,114 @@ class Router:
     def after_clarify(self, s: dict[str, Any]) -> str:
         return "respond" if s.get("status") == "cancelled" else "prepare"
 
+    def _style_profile(self) -> dict[str, Any] | None:
+        """The loaded style-twin profile (never the built-in sample), or None."""
+        try:
+            from .styletwin import REVIEW
+
+            REVIEW._sync()
+            if REVIEW.profile_source != "loaded":
+                return None
+            return {"style_profile": REVIEW.profile, "proficiency_vector": REVIEW.vector, "personal_keywords": REVIEW.keywords}
+        except Exception:  # noqa: BLE001 - style-twin is optional
+            return None
+
+    def _style_note(self, skill: Any) -> str:
+        """The auto-apply-in-scope policy: a skill the user accepted is told the user's style. Every other policy adds nothing."""
+        profile = self._vm_profile()
+        if not skill or not profile or profile["style_profile"].get("runtime_policy") != "auto-apply-in-scope":
+            return ""
+        from .styletwin import REVIEW
+
+        if not any(c["skill_id"] == skill.id and c["accepted"] for c in REVIEW.candidates):
+            return ""
+        return f"\n\n--- USER STYLE (approved for this skill) ---\n{REVIEW.summary()}\n--- end USER STYLE ---"
+
+    def _vm_profile(self) -> dict[str, Any] | None:
+        """The profile a sandbox gets when it starts: only one the user has reviewed, and never with the policy "off"."""
+        profile = self._style_profile()
+        if not profile or profile["style_profile"].get("runtime_policy") == "off":
+            return None
+        from .styletwin import REVIEW
+
+        return profile if REVIEW.review_status != "pending" else None
+
+    def _pace(self, s: dict[str, Any], skill: Any) -> tuple[dict[str, Any] | None, str]:
+        """Skimmer and P-Delay, just before the skill call is prepared and executed.
+
+        Routing has already happened on the original request. Skimmer (opt-in) skims the request that goes into
+        the skill call; P-Delay waits its configured delay. With the chain flag, Skimmer runs first, then P-Delay.
+        """
+        from .pacing import plan
+
+        opts = s.get("pacing_opts") or {}
+        p = plan(opts, chain_default=self.config.chain_skimmer_pdelay)
+        request = s["request"]
+        info: dict[str, Any] = {}
+        if p["skim"]:
+            from . import languaging, skimmer
+
+            profile = self._style_profile()
+            cfg = skimmer.load_config()
+            res = skimmer.skim(request, profile, personal=list(cfg.get("personal_keywords") or []),
+                               drop_repeats=bool(cfg.get("drop_repeats", True)), pack=languaging.pack(s.get("lang")))
+            if res["skimmed"]:
+                request = res["skimmed"]
+            info["skimmer"] = {"original": res["original"], "skimmed": request, "keywords": res["keywords"],
+                               "removed": res["removed"], "personal_kept": res["personal_kept"],
+                               "style_twin_patterns": bool(skimmer.personal_patterns(profile))}
+        if p["delay"]:
+            from . import pdelay
+
+            profile = self._style_profile()
+            style_ms = self._style_delay(profile)
+            tier = skill.tier if skill is not None else None
+            on = opts.get("pdelay")
+            if on is None and pdelay.switched_off():
+                on = False  # the explicit global off switch wins over per-request values
+            elif on is None and (opts.get("delay_ms") is not None or p["chain"]):
+                on = True  # a per-request delay or the chain turns P-Delay on for this request
+            r = pdelay.resolve(tier, skill.id if skill is not None else None, opts.get("delay_ms"), None,
+                               {"delay_ms": style_ms} if style_ms is not None else None, enabled=on)
+            applied = pdelay.apply(r["delay_ms"], self.sleeper)
+            info["p_delay"] = {**r, "applied_ms": applied}
+        if info:
+            info["chain"] = bool(p["skim"] and p["delay"] and p["chain"])
+            info["order"] = [k for k in ("skimmer", "p_delay") if k in info]
+        return (info or None), request
+
+    @staticmethod
+    def _style_delay(profile: dict[str, Any] | None) -> int | None:
+        if not profile:
+            return None
+        from . import pdelay
+
+        v = pdelay.style_delay_ms(profile)
+        if v is not None:
+            return v
+        # derive from captured timing metadata if the profile carries it
+        from .styletwin_delay import derive_delay_ms
+
+        return derive_delay_ms(profile)
+
     def node_prepare(self, s: dict[str, Any]) -> dict[str, Any]:
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
-        call = self.executor.prepare(skill, s["request"], s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
+        from .balancing import before_run
+
+        balance = before_run(self, s["session_id"], s["request"], skill, s.get("balance_opt"))
+        pacing, exec_request = self._pace(s, skill)
+        call = self.executor.prepare(skill, exec_request, s.get("context", ""), s.get("constraints"), s.get("inputs"), s.get("history", ""))
         if s.get("runtime"):
             call.runtime = s["runtime"]
+        call.system += self._style_note(skill)
+        if s.get("lang"):
+            from .languaging import answer_note
+
+            call.system += answer_note(s["lang"])
         block = self.malskill.check(skill)
         if block:  # MalSkill pre-execution check: a malicious skill never runs
-            return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block}
+            return {"call": call.to_dict(), "attempts": 0, "heals": [], "detections_all": [], "detections": [], "malskill_block": block,
+                    "pacing": pacing, "balance": balance}
         heals, dets = [], []
         if self.config.sentinel:
             det = self.sentinel.preflight(call, skill.tier if skill else None)
@@ -590,15 +775,21 @@ class Router:
                 call, strategy = self.sentinel.repair(det, call, None)
                 dets.append(det.to_dict())
                 heals.append(self.sentinel.record(det, skill, strategy, 0).to_dict())
-        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": []}
+        return {"call": call.to_dict(), "attempts": 0, "heals": heals, "detections_all": dets, "detections": [], "pacing": pacing, "balance": balance}
 
     def node_execute(self, s: dict[str, Any]) -> dict[str, Any]:
         if s.get("malskill_block"):
             return {"attempt": Attempt(error="blocked by MalSkill").to_dict(), "attempts": s.get("attempts", 0) + 1}
-        att = self.executor.execute(PreparedCall.from_dict(s["call"]))
+        call = PreparedCall.from_dict(s["call"])
+        profile = self._vm_profile() if call.runtime else None
+        att = self.executor.execute(call, profile) if profile else self.executor.execute(call)
+        if self.meter.stopped:  # Rate-limit Guardian: keep an earlier attempt when there is one, and never heal what did not run
+            return {"rate_stop": self.meter.report} if s.get("attempts", 0) else {"rate_stop": self.meter.report, "attempt": att.to_dict()}
         return {"attempt": att.to_dict(), "attempts": s.get("attempts", 0) + 1}
 
     def node_check(self, s: dict[str, Any]) -> dict[str, Any]:
+        if s.get("rate_stop"):
+            return {}
         if not self.config.sentinel or s.get("malskill_block"):
             return {"detections": []}
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
@@ -607,6 +798,8 @@ class Router:
         return {"detections": dets, "detections_all": s.get("detections_all", []) + dets}
 
     def after_check(self, s: dict[str, Any]) -> str:
+        if s.get("rate_stop"):
+            return "respond"
         if s.get("detections") and s.get("attempts", 0) <= self.config.max_heal_attempts:
             return "heal"
         return "respond"
@@ -634,6 +827,8 @@ class Router:
             return r
         if s.get("malskill_block"):
             return self._malskill_result(s)
+        if s.get("rate_stop") and not s.get("attempts"):
+            return self._rate_limit_result(s)
         skill = self.catalog.by_id.get(s.get("skill_id") or "")
         intent = s.get("intent") or {}
         notes: list[str] = []
@@ -650,6 +845,10 @@ class Router:
                 status = "healed" if s.get("heals") else ("ok" if skill else "no_skill")
             if status == "no_skill":
                 notes.append("No skill matched well, so this is a direct answer.")
+        from .balancing import note as balance_note
+
+        if balance_note(s.get("balance")):
+            notes.append(balance_note(s["balance"]))
         output = output or {}
         opts: list[str] = []
         for o in list(output.get("next_options") or []) + (skill.next_options if skill else []):
@@ -667,7 +866,7 @@ class Router:
         speech = to_speech(summary or output.get("response", ""), self.config.speech_max_words)
         if status == "degraded":
             speech = to_speech(speech + " " + notes[0] if notes else speech, self.config.speech_max_words + 15)
-        spoken = (speech + " " + speak_options(opts)).strip()
+        spoken = (speech + " " + (", ".join(o.rstrip(".") for o in opts[:2]) + "." if s.get("lang") else speak_options(opts))).strip()
         header = f"**{skill.name}** ({skill.tier}/{skill.category})\n\n" if skill and status not in ("meta", "cancelled") else ""
         display = header + (output.get("response") or summary)
         result = RouteResult(
@@ -677,8 +876,19 @@ class Router:
             sentinel={"enabled": self.config.sentinel, "attempts": s.get("attempts", 0), "detections": s.get("detections_all", []),
                       "heals": s.get("heals", []), "unresolved": s.get("detections", [])},
             notes=notes, trace=[], engine=self.engine_name, provider=self.provider.describe(),
-            sandbox=(s.get("attempt") or {}).get("sandbox"))
+            sandbox=(s.get("attempt") or {}).get("sandbox"), pacing=s.get("pacing") or None,
+            balance=s.get("balance"))
         return result.to_dict()
+
+    def _rate_limit_result(self, s: dict[str, Any]) -> dict[str, Any]:
+        """The quota left no room for this call, so nothing was sent to the model."""
+        rep = s["rate_stop"]
+        speech = to_speech("I didn't run that, because this session's token quota has no room for it.", self.config.speech_max_words)
+        return RouteResult(session_id=s["session_id"], request=s["request"], status="blocked", speech=speech,
+                           display=f"**I didn't run this.** {rep['summary']}\n\nRaise the quota (SKILLAB_SESSION_QUOTA) or start a new session.",
+                           next_options=["Start something new"], intent={k: v for k, v in (s.get("intent") or {}).items() if k != "candidates"},
+                           candidates=(s.get("intent") or {}).get("candidates", [])[:3], engine=self.engine_name,
+                           provider=self.provider.describe()).to_dict()
 
     def _malskill_result(self, s: dict[str, Any]) -> dict[str, Any]:
         b = s["malskill_block"]

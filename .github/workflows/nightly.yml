@@ -3,7 +3,7 @@ name: Nightly real providers
 # Runs the live-provider integration tests against real models every night (and on demand).
 # - Ollama ALWAYS runs: it is installed on the runner, needs no secrets, and SKILLAB_REQUIRE_OLLAMA=1 turns
 #   "Ollama unreachable" into a failure instead of a skip, so a broken Ollama adapter fails loudly.
-# - Hosted providers (OpenAI, Anthropic/Claude Haiku, Cloudflare, xAI, Gemini, Emergent) run only when their repo secrets exist.
+# - Uses only GitHub's built-in per-run GITHUB_TOKEN: no repository secrets, API keys or other environment secrets.
 # - A failed scheduled run opens (or comments on) a GitHub issue labelled "nightly-failure".
 # A scheduled workflow cannot be a branch-protection required check, so the loud failure + issue is how it stays effectively required.
 
@@ -56,47 +56,9 @@ jobs:
           assert ran >= 4 and skipped == 0, "Ollama tests were skipped or not collected"
           PY
 
-  hosted:
-    name: hosted providers (only those with secrets)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: python -m pip install -e ".[dev]"
-      - name: Integration tests for providers whose secrets are set
-        shell: bash
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          ANTHROPIC_MODEL: claude-3-5-haiku-latest
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          XAI_API_KEY: ${{ secrets.XAI_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          EMERGENT_LLM_KEY: ${{ secrets.EMERGENT_LLM_KEY }}
-          EMERGENT_BASE_URL: ${{ secrets.EMERGENT_BASE_URL }}
-        run: |
-          sel=()
-          [ -n "$OPENAI_API_KEY" ] && sel+=(openai)
-          [ -n "$ANTHROPIC_API_KEY" ] && sel+=(anthropic)
-          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && [ -n "$CLOUDFLARE_API_TOKEN" ] && sel+=(cloudflare)
-          [ -n "$XAI_API_KEY" ] && sel+=(xai)
-          [ -n "$GEMINI_API_KEY" ] && sel+=(gemini)
-          [ -n "$EMERGENT_LLM_KEY" ] && sel+=(emergent)
-          if [ ${#sel[@]} -eq 0 ]; then
-            echo "No hosted-provider secrets are set; only Ollama ran tonight." | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          expr=$(printf ' or %s' "${sel[@]}"); expr=${expr# or }
-          echo "Running hosted providers: $expr" | tee -a "$GITHUB_STEP_SUMMARY"
-          python -m pytest -v -rs -m "integration and ($expr)" tests/integration
-
   report:
     name: open or update the nightly-failure issue
-    needs: [ollama, hosted]
+    needs: [ollama]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
@@ -108,10 +70,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           OLLAMA_RESULT: ${{ needs.ollama.result }}
-          HOSTED_RESULT: ${{ needs.hosted.result }}
         run: |
           gh label create nightly-failure --color B60205 --description "Nightly real-provider run failed" --force
-          body="Nightly real-provider run failed on $(date -u +%Y-%m-%d): ollama=$OLLAMA_RESULT, hosted=$HOSTED_RESULT. Run: $RUN_URL"
+          body="Nightly real-provider run failed on $(date -u +%Y-%m-%d): ollama=$OLLAMA_RESULT. Run: $RUN_URL"
           n=$(gh issue list --label nightly-failure --state open --limit 1 --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then
             gh issue comment "$n" --body "$body"

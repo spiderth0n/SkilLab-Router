@@ -144,3 +144,64 @@ def test_business_eval_routing_misses(catalog, text, skill):
 def test_intent_preferences_leave_neighbours_alone(catalog, text, skill):
     it = KeywordClassifier(catalog).classify(text, allow_meta=False)
     assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Write a Python function to parse a CSV file.", "python-engineering"),
+    ("write a python script to read a csv file", "python-engineering"),
+    ("Write a Python script", "python-engineering"),
+    ("debug my python script", "diagnosing-bugs"),
+    ("debug this python code", "diagnosing-bugs"),
+    ("why does my python script crash", "diagnosing-bugs"),
+    ("Create a Dockerfile for a Node.js app.", "docker-expert"),
+    ("write a dockerfile for my app", "docker-expert"),
+    ("dockerize my node app", "docker-expert"),
+])
+def test_general_python_debug_and_docker_intents(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("Write a Python function to parse event sourcing logs", "snowflake-development"),
+    ("debug my MCP server", "mcp-developer"),
+    ("Review this Python PR for bugs", "pr-review-expert"),
+    ("containerize a python app with docker", "python-containerization"),
+    ("Refactor this Django view", "django-engineering"),
+])
+def test_general_intents_leave_neighbours_alone(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+
+
+def test_ambiguous_debugging_shortlist_is_kept(catalog):
+    # Already led by a debugging skill and ambiguous: the user is still asked to choose.
+    it = KeywordClassifier(catalog).classify("fix this python bug in my function", allow_meta=False)
+    assert it.skill_id == "systematic-debugging" and it.ambiguous, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("parse a CSV file", "python-engineering"),
+    ("parse csv data", "python-engineering"),
+    ("read a csv with python", "python-engineering"),
+    ("read a CSV file", "python-engineering"),
+    ("load a csv", "python-engineering"),
+    ("write a script to parse csv", "python-engineering"),
+    ("convert csv to json", "python-engineering"),
+    ("csv parser", "python-engineering"),
+])
+def test_csv_parsing_routes_to_python_engineering(catalog, text, skill):
+    # Skills that only mention CSV as an input (org-chart-fetch) must not win a plain CSV-parsing request.
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()
+
+
+@pytest.mark.parametrize("text,skill", [
+    ("build an org chart from a csv file", "org-chart-fetch"),
+    ("read csv and make an org chart", "org-chart-fetch"),
+    ("export the audit log as csv", "audit-log"),
+    ("parse a csv file with pandas", "pandas-scikit-learn"),
+])
+def test_csv_parsing_leaves_csv_consuming_tasks_alone(catalog, text, skill):
+    it = KeywordClassifier(catalog).classify(text, allow_meta=False)
+    assert it.kind == "skill" and it.skill_id == skill, it.to_dict()

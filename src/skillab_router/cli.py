@@ -65,6 +65,15 @@ def _show(res, as_json: bool, speech_only: bool = False) -> None:
     typer.echo(f"\nSpeech: {res.speech}")
 
 
+def _check_language(value: str | None) -> None:
+    from .languaging import check_language
+
+    try:
+        check_language(value)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--language") from exc
+
+
 @app.command()
 def route(request: list[str] = typer.Argument(..., help="The request"),
           session: str = typer.Option(None, "--session", "-s"), context: str = typer.Option("", "--context", "-c"),
@@ -72,11 +81,221 @@ def route(request: list[str] = typer.Argument(..., help="The request"),
           no_clarify: bool = typer.Option(False, "--no-clarify", help="Never stop to ask which skill"),
           as_json: bool = typer.Option(False, "--json"), speech: bool = typer.Option(False, "--speech", help="Print only the speech line"),
           sandbox: bool = typer.Option(False, "--sandbox", help="Run the skill call in a Firecracker microVM (same as --runtime firecracker)"),
-          runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker, firebox or fake")):
+          runtime: str = typer.Option(None, "--runtime", help="local (default), firecracker, firebox or fake"),
+          delay_ms: float = typer.Option(None, "--delay-ms", help="P-Delay: per-request delay in ms before the skill runs"),
+          skim: bool = typer.Option(None, "--skim/--no-skim", help="Skimmer: skim the prompt to your keywords before the skill runs"),
+          chain: bool = typer.Option(None, "--chain/--no-chain", help="Run Skimmer then P-Delay before the skill runs"),
+          guard: bool = typer.Option(None, "--guard/--no-guard", help="Hallucination Guard: check the output against local facts"),
+          polyglot: bool = typer.Option(None, "--polyglot/--no-polyglot", help="Polyglot: write in your own language and get the reply in it"),
+          language_engine: bool = typer.Option(None, "--language-engine/--no-language-engine", help="Language Engine: work in your own language, without English in between"),
+          polyglot_chain: bool = typer.Option(None, "--polyglot-chain/--no-polyglot-chain", help="Run Polyglot, then Skimmer, then P-Delay"),
+          language: str = typer.Option(None, "--language", help="Polyglot: the request's language (code or name) instead of detection"),
+          balance: bool = typer.Option(None, "--balance/--no-balance", help="Balance: judge this skill with the session's recent ones before it runs")):
     """Classify, select, run and check one request."""
+    _check_language(language)
     res = router().route(" ".join(request), session, context, skill=skill, clarify=not no_clarify,
-                         runtime=runtime or ("firecracker" if sandbox else None))
+                         runtime=runtime or ("firecracker" if sandbox else None), delay_ms=delay_ms, skim=skim, chain=chain,
+                         guard=guard, polyglot=polyglot, polyglot_chain=polyglot_chain, language=language, balance=balance, language_engine=language_engine)
     _show(res, as_json, speech)
+
+
+@app.command("p-delay")
+def p_delay(action: str = typer.Argument("config", help="config or resolve"), tier: str = typer.Option("handy", "--tier"),
+            skill: str = typer.Option(None, "--skill"), request_ms: float = typer.Option(None, "--request-ms"),
+            profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON")):
+    """P-Delay: show the delay config, or resolve the delay for a tier, skill or request (never waits)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import pdelay
+    from .styletwin_delay import with_delay_field
+
+    if action == "config":
+        out({**pdelay.load_config(), "config_path": str(pdelay.config_path()),
+             "next_options": ["Resolve the delay for a tier: p-delay resolve --tier coding", "Turn P-Delay off: SKILLAB_PDELAY=off"]}, True)
+        return
+    prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else None
+    if prof is not None:
+        prof = with_delay_field(prof)
+    out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=False if pdelay.switched_off() else True), True)
+
+
+@app.command("polyglot")
+def polyglot_cmd(text: list[str] = typer.Argument(None, help="The request, in your own language"),
+                 language: str = typer.Option(None, "--language", help="Language code or name instead of detection"),
+                 detect: bool = typer.Option(False, "--detect", help="Only detect the language (no model call)"),
+                 show_config: bool = typer.Option(False, "--config", help="Show the Polyglot config instead")):
+    """Polyglot: turn a request in your language into a standardized English prompt (standalone; nothing is routed)."""
+    from . import polyglot as pg
+    from . import polyglotting
+
+    if show_config or not text:
+        out({**pg.load_config(), "config_path": str(pg.config_path()), "languages": {c: v[0] for c, v in pg.LANGUAGES.items()},
+             "next_options": ["Standardize a request: polyglot 'your request'", "Turn Polyglot on: SKILLAB_POLYGLOT=on"]}, True)
+        return
+    _check_language(language)
+    out(pg.detect(" ".join(text)) if detect else polyglotting.standardize(router().provider, " ".join(text), language), True)
+
+
+@app.command("balance")
+def balance_cmd(skills: list[str] = typer.Argument(None, help="Skill ids to judge together"),
+                mix: str = typer.Option(None, "--mix", help="Skills per tier, for example coding=4,handy=1"),
+                profile: str = typer.Option(None, "--profile", help="Modulator output or proficiency vector (JSON). Default: the loaded one"),
+                settings: list[str] = typer.Option(None, "--set", help="Override a setting: name=value (repeatable)"),
+                fail_on_refuse: bool = typer.Option(False, "--fail-on-refuse", help="Exit with code 1 when the verdict is refuse"),
+                show_config: bool = typer.Option(False, "--config", help="Show the Balance config instead")):
+    """Balance: judge the tier mix of a skill combination (standalone; nothing is routed)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import balance
+    from .balancing import check
+    from .catalog import CatalogError
+
+    try:
+        overrides = balance.parse_settings(settings)
+        if show_config or not (skills or mix):
+            out({**balance.load_config(overrides), "config_path": str(balance.config_path()),
+                 "next_options": ["Check a mix: balance --mix coding=4,handy=1", "Turn it on before skills run: SKILLAB_BALANCE=on"]}, True)
+            return
+        prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else router()._style_profile()
+        res = check(router().catalog, skills, balance.parse_mix(mix or ""), prof, overrides)
+    except (CatalogError, OSError, ValueError) as exc:
+        typer.echo(f"error: {exc}")
+        raise typer.Exit(2) from exc
+    out(res, True)
+    if fail_on_refuse and res["verdict"] == "refuse":
+        raise typer.Exit(1)
+
+
+@app.command("hallucination-guard")
+def hallucination_guard(text: list[str] = typer.Argument(None, help="The output to check, or - to read stdin"),
+                        file: str = typer.Option(None, "--file", help="Read the output from a file"),
+                        strict: bool = typer.Option(None, "--strict/--no-strict", help="Flag unverified claims too"),
+                        fail_on_flag: bool = typer.Option(False, "--fail-on-flag", help="Exit with code 1 when the verdict is flag"),
+                        show_config: bool = typer.Option(False, "--config", help="Show the guard config instead")):
+    """Hallucination Guard: check an output's claims against the local catalog and manifests (standalone; nothing is routed)."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from . import hallucination_guard as hg
+    from .guarding import check_text
+
+    if show_config or not (text or file):
+        out({**hg.load_config(), "config_path": str(hg.config_path()),
+             "next_options": ["Check an output: hallucination-guard 'the output'", "Turn the guard on: SKILLAB_HALLUCINATION_GUARD=on"]}, True)
+        return
+    body = _Path(file).expanduser().read_text(encoding="utf-8") if file else (_sys.stdin.read() if text == ["-"] else " ".join(text))
+    res = check_text(router().catalog, body, strict)
+    out(res, True)
+    if fail_on_flag and res["verdict"] == "flag":
+        raise typer.Exit(1)
+
+
+@app.command("hallucination-fix")
+def hallucination_fix(record: str = typer.Argument(..., help="JSON file with answers, questions and seed, or - for stdin")):
+    """Hallucination Fix: correct or quarantine invented content in interview questions or a seed profile."""
+    import json as _json
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from .hallucination_fix import fix
+
+    try:
+        res = fix(_json.loads(_sys.stdin.read() if record == "-" else _Path(record).expanduser().read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    out(res, True)
+    if res["verdict"] != "clean":
+        raise typer.Exit(1)
+
+
+def _load(path: str | None):
+    import json as _json
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    return None if path is None else _json.loads(_sys.stdin.read() if path == "-" else _Path(path).expanduser().read_text(encoding="utf-8"))
+
+
+def _judge(fn, bad: str | None = None):
+    """Print a watching Sentinel's report. Exit code 1 for the verdict that needs attention, 2 for bad input."""
+    try:
+        res = fn()
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    out(res, True)
+    if bad and res["verdict"] == bad:
+        raise typer.Exit(1)
+
+
+@app.command("rate-limit-guardian")
+def rate_limit_guardian(tokens: list[int] = typer.Argument(None, help="Measured tokens per call"),
+                        file: str = typer.Option(None, "--file", help="JSON list of calls, or - for stdin (null: no count)"),
+                        quota: float = typer.Option(None, "--quota", help="Session quota in tokens (default: the configured one)"),
+                        warn: float = typer.Option(None, "--warn", help="Share of the quota where slowing down starts")):
+    """Rate-limit Guardian: compare measured tokens with a session quota (standalone; nothing waits)."""
+    from . import watching
+
+    _judge(lambda: watching.quota(None, _load(file) if file else tokens, None, quota, warn), "stop")
+
+
+@app.command("pii-scrubber")
+def pii_scrubber(text: list[str] = typer.Argument(None, help="The text, or - to read stdin"),
+                 file: str = typer.Option(None, "--file", help="Read the text from a file"),
+                 name: list[str] = typer.Option([], "--name", help="A name to replace (repeatable)")):
+    """PII Scrubber: replace personal data in a text with placeholders."""
+    import sys as _sys
+    from pathlib import Path as _Path
+
+    from . import watching
+
+    if not text and not file:
+        raise typer.BadParameter("give a text or --file")
+    _judge(lambda: watching.scrub_text(_Path(file).expanduser().read_text(encoding="utf-8") if file else _sys.stdin.read() if text == ["-"] else " ".join(text), name))
+
+
+@app.command("drift-detector")
+def drift_detector(runs: list[str] = typer.Argument(..., help="QG result files (qg.json) from different weeks"),
+                   baseline: str = typer.Option(None, "--baseline", help="QG baseline file"),
+                   tolerance: float = typer.Option(None, "--tolerance", help="Points below the baseline that still count as steady"),
+                   skill: str = typer.Option(None, "--skill"),
+                   first_run: bool = typer.Option(False, "--first-run", help="Use the first measured run for a skill without a baseline")):
+    """Drift Detector: compare weekly QG scores with the QG baseline."""
+    from .drift_detector import detect
+
+    _judge(lambda: detect(_load(baseline), [_load(r) for r in runs], tolerance, skill, first_run), "drifting")
+
+
+@app.command("cost-sentinel")
+def cost_sentinel(records: str = typer.Argument(None, help="JSON list of requests, or - for stdin. Default: the local audit log"),
+                  prices: str = typer.Option(None, "--prices", help="JSON file: {model: {in, out}} per million tokens (default: the configured ones)"),
+                  factor: float = typer.Option(None, "--factor", help="Alert above this many times the usual"),
+                  min_history: int = typer.Option(None, "--min-history", help="Earlier requests a skill needs first"),
+                  skill: str = typer.Option(None, "--skill")):
+    """Cost Sentinel: spend per skill and per request, with alerts on unusual ones."""
+    from . import watching
+
+    _judge(lambda: watching.spend(_load(records), _load(prices), factor, min_history, skill), "alert")
+
+
+@app.command()
+def skimmer(text: list[str] = typer.Argument(None, help="The prompt to skim"),
+            profile: str = typer.Option(None, "--profile", help="Style-twin profile JSON with personal keyword patterns"),
+            show_config: bool = typer.Option(False, "--config", help="Show the Skimmer config instead")):
+    """Skimmer: skim a prompt down to the user's own keywords (standalone; routing is not involved)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from . import skimmer as sk
+
+    if show_config or not text:
+        out({**sk.load_config(), "config_path": str(sk.config_path()),
+             "next_options": ["Skim a prompt: skimmer 'your prompt'", "Turn Skimmer on: SKILLAB_SKIMMER=on"]}, True)
+        return
+    prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else None
+    cfg = sk.load_config()
+    out(sk.skim(" ".join(text), prof, personal=list(cfg.get("personal_keywords") or [])), True)
 
 
 @app.command()
@@ -413,6 +632,118 @@ def providers_test(spec: str = typer.Argument("fake"), stream: bool = typer.Opti
         typer.echo(f"FAIL {spec}: {exc}")
         raise typer.Exit(1) from None
     typer.echo(f"OK {p.name}:{p.model} in {int((time.perf_counter() - t0) * 1000)} ms: {text[:120]!r}")
+
+
+@app.command("style-twin")
+def style_twin(action: str = typer.Argument("show", help="show, load, review, package or reset"),
+               accept: str = typer.Option(None, "--accept", help="Comma-separated candidate skill ids to accept"),
+               reject: str = typer.Option(None, "--reject", help="Comma-separated candidate skill ids to reject"),
+               trait: list[str] = typer.Option(None, "--trait", help="Edit a trait: kind=value (repeatable)"),
+               policy: str = typer.Option(None, "--policy", help="off, suggest-only, apply-with-confirm, auto-apply-in-scope"),
+               confirm: bool = typer.Option(False, "--confirm", help="Confirm the profile as shown"),
+               profile: str = typer.Option(None, "--profile", help="Modulator output JSON to load first "
+                                           "(python -m styletwin modulate --out profile.json)"),
+               delay_ms: float = typer.Option(None, "--delay-ms", help="package: P-Delay value in ms (needed unless one is configured)"),
+               add: str = typer.Option(None, "--add", help="package: comma-separated library skill ids to add to the accepted ones"),
+               settings: list[str] = typer.Option(None, "--balance", help="package: override a Balance setting, name=value (repeatable)")):
+    """Style-twin dashboard step: show the style summary, prompting level and ranked skills; confirm or edit.
+
+    Loads a real modulator profile with `load --profile FILE` (or --profile on show/review)."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from .styletwin import REVIEW
+
+    if profile:
+        try:
+            data = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            typer.echo(f"error: cannot read profile {profile}: {exc}")
+            raise typer.Exit(2) from exc
+        try:
+            REVIEW.load_profile(data)
+        except ValueError as exc:
+            typer.echo(f"error: malformed style-twin profile: {exc}")
+            raise typer.Exit(2) from exc
+    elif action == "load":
+        typer.echo("error: load needs --profile FILE")
+        raise typer.Exit(2)
+    if action == "load":
+        action = "show"
+
+    def split(v):
+        return [x.strip() for x in (v or "").split(",") if x.strip()]
+
+    if action == "reset":
+        REVIEW.reset()
+        res = REVIEW.dashboard()
+    elif action == "show":
+        res = REVIEW.dashboard()
+    elif action == "review":
+        edits = dict(t.split("=", 1) for t in (trait or []) if "=" in t)
+        try:
+            res = REVIEW.review(split(accept), split(reject), edits, policy, confirm)
+        except ValueError as exc:
+            typer.echo(f"error: {exc}")
+            raise typer.Exit(2) from exc
+    elif action == "package":
+        from .balance import parse_settings
+
+        try:
+            res = REVIEW.package_request(delay_ms, split(add), parse_settings(settings), catalog=router().catalog)
+        except ValueError as exc:
+            typer.echo(f"error: {exc}")
+            raise typer.Exit(2) from exc
+        if not res["requested"]:
+            out(res, True)
+            typer.echo(f"error: {res['reason']}")
+            next_opts(res["next_options"])
+            raise typer.Exit(1)
+    else:
+        typer.echo("action must be show, load, review, package or reset")
+        raise typer.Exit(2)
+    if action in ("show", "review", "reset"):
+        typer.echo(f"Profile: {res['profile_note']}")
+        typer.echo(f"Style summary: {res['style_summary']}")
+        typer.echo(f"Prompting level: {res['prompting_level']}   review: {res['review_status']}")
+        typer.echo("Ranked candidate skills:")
+        for i, c in enumerate(res["ranked_skills"], 1):
+            mark = {True: "accepted", False: "rejected"}.get(c["accepted"], "-")
+            typer.echo(f"  {i}. {c['skill_id']:<15} {c['score']:.2f}  [{mark}]  {c['rationale']}")
+    out(res, True)
+    next_opts(res["next_options"])
+
+
+@app.command()
+def backup(action: str = typer.Argument("list", help="create, restore, list or delete"),
+           archive: list[str] = typer.Argument(None, help="restore: one archive; delete: archives to remove"),
+           out_dir: Path = typer.Option(None, "--out", help="backup folder (default $SKILLAB_BACKUP_DIR or ~/.skillab/backups)"),
+           overwrite: bool = typer.Option(False, "--overwrite", help="restore: replace files that already exist"),
+           everything: bool = typer.Option(False, "--all", help="delete: remove every archive in the backup folder")):
+    """Encrypted backup of the audit logs and ~/.skillab/styletwin (AES-256-GCM, passphrase from SKILLAB_BACKUP_PASSPHRASE[_FILE])."""
+    from . import backup as bk
+
+    archive = archive or []
+    try:
+        if action == "create":
+            res = bk.create(out_dir)
+        elif action == "restore":
+            if len(archive) != 1:
+                raise bk.BackupError("restore needs exactly one archive path")
+            res = bk.restore(archive[0], overwrite)
+        elif action == "list":
+            res = {"folder": str(out_dir or bk.backup_dir()), "archives": bk.list_archives(out_dir)}
+        elif action == "delete":
+            if not everything and not archive:
+                raise bk.BackupError("delete needs archive paths or --all")
+            res = bk.delete(archive, out_dir, everything)
+        else:
+            raise bk.BackupError(f"unknown action {action!r}: use create, restore, list or delete")
+    except bk.BackupError as exc:
+        typer.echo(f"backup: {exc}", err=True)
+        raise typer.Exit(2) from None
+    res["next_options"] = ["skillab-router backup list", "skillab-router audit-log verify", "skillab-router backup delete --all"]
+    out(res, True)
 
 
 @app.command()

@@ -30,6 +30,7 @@ dependencies = [
 [project.optional-dependencies]
 langgraph = ["langgraph>=0.4"]
 keyring = ["keyring>=24"]
+backup = ["cryptography>=42"]
 ecosystem = [
   "skillab-hub @ git+https://github.com/spiderth0n/SkilLab-hub",
   "skillab-test @ git+https://github.com/spiderth0n/SkilLab-test",
