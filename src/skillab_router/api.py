@@ -1,12 +1,12 @@
 """HTTP API (FastAPI, OpenAPI at /docs and /openapi.json), the MCP-over-HTTP endpoint and the PWA.
 
     skillab-router serve --host 127.0.0.1 --port 8788
-Set SKILLAB_ROUTER_TOKEN to require "Authorization: Bearer <token>" on /v1/* and /mcp.
+Set SKILLAB_ROUTER_KEY (or the older SKILLAB_ROUTER_TOKEN, or [server] key in the config file) to require
+"Authorization: Bearer <key>" on /v1/* and /mcp. See auth.py.
 """
 
 from __future__ import annotations
 
-import os
 from importlib import resources
 from typing import Any
 
@@ -28,6 +28,87 @@ class RouteBody(BaseModel):
     skill: str | None = Field(None, description="Force a skill id instead of classifying.")
     clarify: bool = True
     runtime: str | None = Field(None, description="Run the skill call in a sandbox: firecracker (or fake). Default: the skill's own setting.")
+    delay_ms: float | None = Field(None, ge=0, description="P-Delay: per-request delay in ms before the skill runs.")
+    skim: bool | None = Field(None, description="Skimmer: skim the prompt to the user's keywords before the skill runs.")
+    pdelay: bool | None = Field(None, description="P-Delay: turn the delay on or off for this request.")
+    chain: bool | None = Field(None, description="Run Skimmer then P-Delay before the skill runs.")
+    guard: bool | None = Field(None, description="Hallucination Guard: check the finished output against local facts.")
+    polyglot: bool | None = Field(None, description="Polyglot: work on a standardized English prompt and reply in the user's language.")
+    language_engine: bool | None = Field(None, description="Language Engine: work in the user's own language, without English in between.")
+    polyglot_chain: bool | None = Field(None, description="Run Polyglot, then Skimmer, then P-Delay.")
+    language: str | None = Field(None, description="Polyglot: the request's language (code or name). Default: detect it.")
+    balance: bool | None = Field(None, description="Balance: judge this skill with the session's recent ones before it runs. Advice only.")
+
+
+class BalanceBody(BaseModel):
+    skills: list[str] = Field([], description="Skill ids to judge together.")
+    mix: dict[str, int] = Field({}, description="Skills per tier, instead of or on top of ids, for example {'coding': 4}.")
+    profile: dict[str, Any] | None = Field(None, description="Style-twin modulator output or proficiency vector. Default: the loaded one.")
+    overrides: dict[str, Any] = Field({}, description="Balance settings for this check, for example {'max_share': 0.9}.")
+
+
+class StyleTwinPackageBody(BaseModel):
+    delay_ms: float | None = Field(None, description="P-Delay value for this package, in ms (more than 0). Needed unless one is configured.")
+    add_skills: list[str] = Field([], description="Library skills to add to the accepted ones, for example to fix the mix.")
+    balance: dict[str, Any] = Field({}, description="Balance settings for this package, for example {'max_share': 0.9}.")
+
+
+class HallucinationGuardBody(BaseModel):
+    text: str = Field(..., description="The output to check.")
+    strict: bool | None = Field(None, description="Flag unverified claims too. Default: the guard's config.")
+
+
+class HallucinationFixBody(BaseModel):
+    answers: list[dict[str, Any] | str] = Field(..., description="What the person said: plain sentences, or [{id, text}].")
+    questions: list[dict[str, Any] | str] = Field(default_factory=list, description="Questions to check: plain sentences, or [{id, text, template, slots, fallback}].")
+    seed: dict[str, Any] | None = Field(None, description="Seed profile to check.")
+
+
+class RateLimitBody(BaseModel):
+    calls: list[int | dict[str, Any] | None] = Field([], description="Measured tokens per call, or [{tokens}]. null: the provider gave no count.")
+    session_id: str | None = Field(None, description="Check this session's measured calls instead.")
+    quota: float | None = Field(None, description="Session quota in tokens. Default: the configured one.")
+    warn: float | None = Field(None, description="Share of the quota where slowing down starts.")
+
+
+class PiiScrubberBody(BaseModel):
+    text: str = Field(..., description="The text to scrub.")
+    names: list[str] = Field([], description="Names to replace, on top of the configured ones.")
+
+
+class DriftDetectorBody(BaseModel):
+    runs: list[dict[str, Any]] = Field(..., description="QG result files, or rows with skill, date and score.")
+    baseline: dict[str, Any] | None = Field(None, description="QG baseline file, or {skill: score}.")
+    tolerance: float | None = Field(None, description="Points below the baseline that still count as steady. Default: the baseline file's.")
+    skill: str | None = None
+    first_run: bool = Field(False, description="Use the first measured run for a skill without a baseline.")
+
+
+class CostSentinelBody(BaseModel):
+    records: list[dict[str, Any]] | None = Field(None, description="Requests, oldest first: skill, request, model, tokens_in, tokens_out or cost. Default: the local audit log.")
+    prices: dict[str, Any] | None = Field(None, description="Price per million tokens: {model: {in, out}}. Default: the configured ones.")
+    factor: float | None = None
+    min_history: int | None = None
+    skill: str | None = None
+
+
+class PolyglotBody(BaseModel):
+    text: str = Field(..., description="The request, in the user's own language.")
+    language: str | None = Field(None, description="Language code or name. Default: detect it.")
+    detect_only: bool = Field(False, description="Only detect the language; no model call.")
+
+
+class SkimmerBody(BaseModel):
+    text: str = Field(..., description="The prompt to skim, in the user's own words.")
+    profile: dict[str, Any] | None = Field(None, description="Optional style-twin profile with personal keyword patterns.")
+
+
+class PDelayBody(BaseModel):
+    tier: str = "handy"
+    skill: str | None = None
+    request_ms: float | None = Field(None, ge=0)
+    skill_ms: float | None = Field(None, ge=0)
+    profile: dict[str, Any] | None = Field(None, description="Optional style-twin profile with a delay preference.")
 
 
 class ResumeBody(BaseModel):
@@ -59,6 +140,32 @@ class FixBody(BaseModel):
     name: str = Field("original", description="'original' keeps the skill's name; 'variant' uses <id>-clean.")
 
 
+class StyleTwinReviewBody(BaseModel):
+    profile: dict[str, Any] | None = Field(None, description="Optional modulator output (style_profile, "
+                                          "proficiency_vector, candidates) to load before reviewing.")
+    accepted: list[str] = Field([], description="Candidate skill ids to accept.")
+    rejected: list[str] = Field([], description="Candidate skill ids to reject.")
+    trait_edits: dict[str, str] = Field({}, description="Trait kind -> new value.")
+    runtime_policy: str | None = Field(None, description="off, suggest-only, apply-with-confirm or auto-apply-in-scope.")
+    confirm: bool = Field(False, description="Confirm the profile as shown.")
+
+
+class StyleTwinProfileBody(BaseModel):
+    profile: dict[str, Any] | None = Field(None, description="Modulator output: style_profile, proficiency_vector, "
+                                          "candidates (and optional consent_ids).")
+    style_profile: dict[str, Any] | None = Field(None, description="Alternative: send the modulator output's keys at top level.")
+    proficiency_vector: dict[str, Any] | None = None
+    candidates: list[dict[str, Any]] | None = None
+    consent_ids: list[str] | None = None
+    personal_keywords: list[str] | None = None
+
+
+class StyleTwinConsentBody(BaseModel):
+    source_id: str
+    granted: bool = True
+    scope_size: int = 0
+
+
 class SpeechBody(BaseModel):
     text: str
     max_words: int = 40
@@ -80,7 +187,10 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from .router import Router
 
         router = Router(RouterConfig.from_env())
-    token = token if token is not None else os.environ.get("SKILLAB_ROUTER_TOKEN") or None
+    from .auth import check_bearer, resolve_key, warn_if_open
+
+    token, _source = resolve_key(token)
+    warn_if_open(token, "HTTP API and /mcp")
     mcp = Server(router)
     app = FastAPI(title="SkilLab-Router", version=__version__,
                   description="SPEEK's nervous system: classify a request, pick a SkilLab skill, run it, heal failures, "
@@ -88,7 +198,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     app.state.router = router
 
     def auth(request: Request) -> None:
-        if token and request.headers.get("authorization", "") != f"Bearer {token}":
+        if token and not check_bearer(request.headers.get("authorization", ""), token):
             raise HTTPException(status_code=401, detail="missing or wrong bearer token")
 
     web = resources.files("skillab_router").joinpath("web")
@@ -120,7 +230,12 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     def route(body: RouteBody):
         try:
             return router.route(body.request, body.session_id, body.context, body.constraints, body.inputs, body.skill, body.clarify,
-                                body.runtime).to_dict()
+                                body.runtime, delay_ms=body.delay_ms, skim=body.skim, pdelay=body.pdelay,
+                                chain=body.chain, guard=body.guard, polyglot=body.polyglot,
+                                polyglot_chain=body.polyglot_chain, language=body.language, language_engine=body.language_engine,
+                                balance=body.balance).to_dict()
+        except ValueError as exc:  # an unknown Polyglot language
+            raise HTTPException(400, str(exc)) from exc
         except CatalogError as exc:
             raise HTTPException(404, str(exc)) from exc
 
@@ -225,6 +340,183 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import auditlog
 
         return auditlog.status()
+
+    # ------------------------------------------------ style-twin dashboard step (loaded modulator profile, else sample)
+    @app.get("/v1/style-twin/dashboard", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_dashboard():
+        """Style summary, deciphered prompting level, ranked candidate skills and conflicts (sample data)."""
+        from .styletwin import REVIEW
+
+        return REVIEW.dashboard()
+
+    @app.post("/v1/style-twin/profile", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_profile(body: StyleTwinProfileBody):
+        """Load a real modulator output (style_profile, proficiency_vector, candidates) into the dashboard step."""
+        from .styletwin import REVIEW
+
+        data = body.profile if body.profile is not None else body.model_dump(exclude_none=True)
+        try:
+            return REVIEW.load_profile(data)
+        except ValueError as exc:
+            raise HTTPException(400, f"malformed style-twin profile: {exc}") from exc
+
+    @app.post("/v1/style-twin/review", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_review(body: StyleTwinReviewBody):
+        """Confirm or edit: accept/reject candidate skills, edit traits, set the runtime policy.
+
+        With a `profile` object in the body, that modulator output is loaded first (400 if malformed)."""
+        from .styletwin import REVIEW
+
+        try:
+            if body.profile is not None:
+                REVIEW.load_profile(body.profile)
+            return REVIEW.review(body.accepted, body.rejected, body.trait_edits, body.runtime_policy, body.confirm)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/v1/style-twin/consent", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_consent(body: StyleTwinConsentBody):
+        """Record a capture consent grant or revocation in the local audit log."""
+        from .styletwin import REVIEW
+
+        return REVIEW.consent(body.source_id, body.granted, body.scope_size)
+
+    @app.post("/v1/style-twin/package", tags=["style-twin"], dependencies=[Depends(auth)])
+    def style_twin_package(body: StyleTwinPackageBody | None = None):
+        """Request a LOCAL draft package of the confirmed selection (nothing is published).
+
+        Refused (requested=false) when Balance finds the tier mix too far off, or when no delay is configured."""
+        from .styletwin import REVIEW
+
+        body = body or StyleTwinPackageBody()
+        return REVIEW.package_request(body.delay_ms, body.add_skills, body.balance, catalog=router.catalog)
+
+    @app.post("/v1/balance", tags=["balance"], dependencies=[Depends(auth)])
+    def balance_check(body: BalanceBody):
+        """Balance: judge the tier mix of a skill combination. Nothing is routed."""
+        from .balancing import check as balance_mix
+
+        try:
+            rep = balance_mix(router.catalog, body.skills, body.mix, body.profile or router._style_profile(), body.overrides)
+        except CatalogError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**rep, "next_options": ["Check a corrected mix", "Judge the mix before a skill runs: POST /v1/route with balance=true"]}
+
+    @app.get("/v1/balance/config", tags=["balance"], dependencies=[Depends(auth)])
+    def balance_config():
+        from . import balance
+
+        try:
+            return {**balance.load_config(), "config_path": str(balance.config_path())}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    # ------------------------------------------------ Skimmer and P-Delay (independent standalone endpoints)
+    @app.post("/v1/skimmer", tags=["skimmer"], dependencies=[Depends(auth)])
+    def skimmer_skim(body: SkimmerBody):
+        """Skimmer: skim a prompt down to the user's own keywords."""
+        from . import skimmer
+
+        cfg = skimmer.load_config()
+        return {**skimmer.skim(body.text, body.profile, personal=list(cfg.get("personal_keywords") or []),
+                               drop_repeats=bool(cfg.get("drop_repeats", True))),
+                "next_options": ["Run it before a skill: POST /v1/route with skim=true", "Combine with P-Delay: chain=true"]}
+
+    @app.get("/v1/skimmer/config", tags=["skimmer"], dependencies=[Depends(auth)])
+    def skimmer_config():
+        from . import skimmer
+
+        return {**skimmer.load_config(), "config_path": str(skimmer.config_path())}
+
+    @app.post("/v1/polyglot", tags=["polyglot"], dependencies=[Depends(auth)])
+    def polyglot_standardize(body: PolyglotBody):
+        """Polyglot: detect the language and build the standardized English prompt and its confirmation. Nothing is routed."""
+        from . import polyglot, polyglotting
+
+        try:
+            res = {"language": polyglot.detect(body.text)} if body.detect_only else polyglotting.standardize(router.provider, body.text, body.language)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**res, "next_options": ["Run it: POST /v1/route with polyglot=true", "Chain it with Skimmer and P-Delay: polyglot_chain=true"]}
+
+    @app.get("/v1/polyglot/config", tags=["polyglot"], dependencies=[Depends(auth)])
+    def polyglot_config():
+        from . import polyglot
+
+        return {**polyglot.load_config(), "config_path": str(polyglot.config_path()),
+                "languages": {c: v[0] for c, v in polyglot.LANGUAGES.items()}}
+
+    @app.post("/v1/hallucination-guard", tags=["hallucination-guard"], dependencies=[Depends(auth)])
+    def hallucination_guard_check(body: HallucinationGuardBody):
+        """Hallucination Guard: check the claims in a text against the local catalog, tools, commands and known facts."""
+        from .guarding import check_text
+
+        return check_text(router.catalog, body.text, body.strict)
+
+    @app.get("/v1/hallucination-guard/config", tags=["hallucination-guard"], dependencies=[Depends(auth)])
+    def hallucination_guard_config():
+        from . import hallucination_guard as hg
+
+        return {**hg.load_config(), "config_path": str(hg.config_path())}
+
+    @app.post("/v1/hallucination-fix", tags=["hallucination-fix"], dependencies=[Depends(auth)])
+    def hallucination_fix_check(body: HallucinationFixBody):
+        """Hallucination Fix: correct or quarantine invented content in interview questions or a seed profile."""
+        from .hallucination_fix import fix
+
+        return fix(body.model_dump())
+
+    def judged(fn, *args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/v1/rate-limit-guardian", tags=["rate-limit-guardian"], dependencies=[Depends(auth)])
+    def rate_limit_check(body: RateLimitBody):
+        """Rate-limit Guardian: compare measured tokens with a session quota. Nothing waits and nothing is stored."""
+        from . import watching
+
+        return judged(watching.quota, router, body.calls, body.session_id, body.quota, body.warn)
+
+    @app.post("/v1/pii-scrubber", tags=["pii-scrubber"], dependencies=[Depends(auth)])
+    def pii_scrub(body: PiiScrubberBody):
+        """PII Scrubber: replace personal data in a text. The report never shows the values."""
+        from . import watching
+
+        return judged(watching.scrub_text, body.text, body.names)
+
+    @app.post("/v1/drift-detector", tags=["drift-detector"], dependencies=[Depends(auth)])
+    def drift_check(body: DriftDetectorBody):
+        """Drift Detector: compare weekly QG scores with the baseline."""
+        from .drift_detector import detect
+
+        return judged(detect, body.baseline, body.runs, body.tolerance, body.skill, body.first_run)
+
+    @app.post("/v1/cost-sentinel", tags=["cost-sentinel"], dependencies=[Depends(auth)])
+    def cost_check(body: CostSentinelBody):
+        """Cost Sentinel: spend per skill and per request, from the given requests or the local audit log."""
+        from . import watching
+
+        return judged(watching.spend, body.records, body.prices, body.factor, body.min_history, body.skill)
+
+    @app.post("/v1/p-delay/resolve", tags=["p-delay"], dependencies=[Depends(auth)])
+    def p_delay_resolve(body: PDelayBody):
+        """P-Delay: resolve the delay for a tier, skill or request, without waiting."""
+        from . import pdelay
+        from .styletwin_delay import with_delay_field
+
+        prof = with_delay_field(body.profile) if body.profile else None
+        return {**pdelay.resolve(body.tier, body.skill, body.request_ms, body.skill_ms, prof, enabled=False if pdelay.switched_off() else True),
+                "next_options": ["Apply it on a request: POST /v1/route with delay_ms", "Turn P-Delay off: SKILLAB_PDELAY=off"]}
+
+    @app.get("/v1/p-delay/config", tags=["p-delay"], dependencies=[Depends(auth)])
+    def p_delay_config():
+        from . import pdelay
+
+        return {**pdelay.load_config(), "config_path": str(pdelay.config_path())}
 
     @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):

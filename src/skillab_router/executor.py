@@ -138,11 +138,11 @@ class SkillExecutor:
                   f"--- SKILL.md ---\n{instructions}\n--- end SKILL.md ---\n\nSuggested next options:\n{opts}\n\n{OUTPUT_CONTRACT}")
         return PreparedCall(skill.id, system, user, request, full_context, constraints, runtime=skill.runtime)
 
-    def execute(self, call: PreparedCall) -> Attempt:
+    def execute(self, call: PreparedCall, profile: dict[str, Any] | None = None) -> Attempt:
         t0 = time.perf_counter()
         att = Attempt(model=getattr(self.provider, "model", ""))
         try:
-            provider = provider_for(self.provider, call.runtime)
+            provider = provider_for(self.provider, call.runtime, profile)
             comp = provider.complete(call.messages(), max_tokens=call.max_tokens, json_mode=call.json_mode)
             att.raw, att.finish_reason = comp.text or "", comp.finish_reason or "stop"
             att.sandbox = (comp.usage or {}).get("sandbox") if call.runtime else None

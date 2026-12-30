@@ -1,7 +1,7 @@
 # SkilLab-Router
 
-**SPEEK's nervous system.** It takes a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,371 in
+I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
+assistant), works out what the user wants, picks the right skill from the 1,382 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -16,8 +16,8 @@ Ved (voice) ──► SkilLab-Router ──► classify ──► select skill �
      └──────────── speech line + details + next options ◄──── heal and retry if needed ◄──────────┘
 ~~~
 
-It works for any agent on any platform. It ships as a **Python library**, a **CLI**, an **HTTP API** (FastAPI with OpenAPI), an
-**MCP server** (stdio and HTTP) and a small **PWA**, and runs on Linux, macOS and Windows. Every test runs offline with no API
+I made it work for any agent on any platform. I shipped it as a **Python library**, a **CLI**, an **HTTP API** (FastAPI with OpenAPI), an
+**MCP server** (stdio and HTTP) and a small **PWA**, and made it run on Linux, macOS and Windows. I kept every test offline with no API
 keys.
 
 Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), alongside
@@ -30,6 +30,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Conversational results](#conversational-results)
 - [Architecture](#architecture)
 - [Ved](#ved)
+- [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V1)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
 - [Providers](#providers)
 - [Catalog sources](#catalog-sources)
@@ -44,6 +45,17 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Quality gates](#quality-gates)
 - [Limits](#limits)
 - [Design references and credits](#design-references-and-credits)
+- [P-Delay (Professional Delay)](#p-delay-professional-delay)
+- [Skimmer](#skimmer)
+- [Hallucination Guard](#hallucination-guard)
+- [Hallucination Fix](#hallucination-fix)
+- [Rate-limit Guardian](#rate-limit-guardian)
+- [PII Scrubber](#pii-scrubber)
+- [Drift Detector](#drift-detector)
+- [Cost Sentinel](#cost-sentinel)
+- [Balance](#balance)
+- [Polyglot](#polyglot)
+- [Language Engine](#language-engine)
 - [Licence](#licence)
 
 ## Quick start
@@ -78,7 +90,7 @@ print(res.next_options)        # suggested next steps
 res = router.route("make it shorter", session_id=res.session_id)   # follow-ups reuse the skill and the last answer
 ~~~
 
-By default the router uses the **offline fake model**. It returns deterministic placeholder output in the right shape, so you
+I made the router use the **offline fake model** by default. It returns deterministic placeholder output in the right shape, so you
 can see routing, healing and the interfaces working. For real answers, set a provider (see [Providers](#providers)) and point
 the router at a SkilLab-SKILLS checkout so it can read each skill's full SKILL.md:
 
@@ -91,7 +103,7 @@ skillab-router route "Draft a privacy policy for my mobile app"
 
 ## Conversational results
 
-Every call returns a `RouteResult` with:
+I made every call return a `RouteResult` with:
 
 | Field | What it holds |
 |---|---|
@@ -105,7 +117,7 @@ Every call returns a `RouteResult` with:
 | `interrupt` | The question and choices when the router needs the user to decide |
 | `trace` | The graph nodes that ran, with timings |
 
-The router also understands conversational turns: "what can you do", "list coding skills", "say that again", "cancel",
+I also made the router understand conversational turns: "what can you do", "list coding skills", "say that again", "cancel",
 and follow-ups such as "make it shorter" or "more formal", which reuse the last skill with the previous answer as context.
 
 ## Architecture
@@ -178,7 +190,7 @@ transports) from a local clone. A full voice session through a running Ved has n
 
 ## Sentinel: failure recovery
 
-After each execution the router checks the result for the four failure classes that the
+I made the router check the result after each execution for the four failure classes that the
 [Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/main/docs/sentinel.md) heals:
 
 | Class | Detected when | Runtime repair | Healer |
@@ -202,7 +214,7 @@ You can also use the Sentinel on its own:
 
 ## MalSkill: pre-execution check and quarantine
 
-Before a skill runs, the router scans it with [MalSkill](https://github.com/spiderth0n/SkilLab-MalSkill) (installed with the
+I made the router scan each skill with [MalSkill](https://github.com/spiderth0n/SkilLab-MalSkill) (installed with the
 router). A `malicious` verdict stops the run: the reply (status `blocked`) gives the reason and offers **Fix it**,
 **Show the MalSkill report** and **Start something new**. Fix it is the library operator's own action. It builds a clean
 replacement, rescans it, quarantines the original (kept, not deleted) and writes an audit entry with the operator, the time,
@@ -216,7 +228,7 @@ the reason and both hashes. After a fix, **Run my request again** re-runs the re
 
 ## Local audit log (audit-log Sentinel)
 
-The router writes to the local audit log of the **audit-log** Sentinel skill (SkilLab-SKILLS `skills/sentinel/security/audit-log`).
+I made the router write to the local audit log of the **audit-log** Sentinel skill (SkilLab-SKILLS `skills/sentinel/security/audit-log`).
 It is a logging Sentinel, not a healer, so there are still 14 Sentinel healers. For each request it records the routing
 decision, the MalSkill verdict, the skill execution, every heal attempt and its outcome, and any operator Fix it quarantine.
 
@@ -225,7 +237,9 @@ decision, the MalSkill verdict, the skill execution, every heal attempt and its 
   `SKILLAB_AUDIT_LOG_DIR`. No network, no telemetry.
 - **On by default** because it is local and cheap (one locked append per event); a log problem never changes a reply.
   Turn it off with `SKILLAB_AUDIT_LOG=off`.
-- Secrets (tokens, keys, passwords) are redacted before writing. Files rotate by size, with age and total-size retention.
+- Secrets (tokens, keys, passwords) are redacted before writing, and [PII Scrubber](#pii-scrubber) replaces personal data.
+- Each skill execution also holds the model and the token counts the provider reported, or nothing where it reported none.
+- Files rotate by size, with age and total-size retention.
 - Each entry is hash-chained, so `verify` shows edited, removed or reordered entries.
 - Read it with `skillab-router audit-log [query|verify|status|export] [--event E --skill S --format json|csv --out FILE]`,
   `GET /v1/audit-log` (filters as query parameters, `format=csv`), `GET /v1/audit-log/verify`, `GET /v1/audit-log/status`,
@@ -306,7 +320,7 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 
 | `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |
 |---|---|
-| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB), so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
+| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB). I bundled it so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
 | `/path/to/SkilLab-SKILLS` | A checkout: skills.manifest.json, or the per-tier `skills/<tier>/index.json` files if the manifest is missing |
 | `/path/to/skills.manifest.json` | One manifest file |
 | `https://.../skills.manifest.json` | A remote manifest |
@@ -331,13 +345,22 @@ skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
 skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
 skillab-router harness examples/scenarios/*.yaml
 skillab-router graph | info | demo | version
+skillab-router style-twin show|review|package|reset|load [--profile FILE]   style-twin dashboard step (docs/style-twin.md)
+skillab-router balance ID... | --mix coding=4,handy=1   judge a mix of skills (Balance)
+skillab-router rate-limit-guardian 1200 900 --quota 5000 | pii-scrubber "text"
+skillab-router drift-detector qg-*.json --baseline FILE | cost-sentinel [--prices FILE]
 Global: --provider, --catalog, --skills-path, --engine, --classifier, --persist
 ~~~
 
 ## HTTP API
 
 `skillab-router serve` starts FastAPI on 127.0.0.1:8788, with interactive docs at `/docs` and the schema at `/openapi.json`.
-Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*` and `/mcp`.
+Set `SKILLAB_ROUTER_KEY` to require `Authorization: Bearer <key>` on `/v1/*` and `/mcp`. I added this shared key so one
+secret covers both the HTTP API and MCP over HTTP. The key is yours: I never generate or store it. It is read from
+`SKILLAB_ROUTER_KEY`, then the older `SKILLAB_ROUTER_TOKEN` (still honoured), then `key = "..."` under `[server]` in the
+Router config file (`~/.config/skillab-router/config.toml`, or `$SKILLAB_ROUTER_CONFIG`). The server compares it in
+constant time. With no key, auth is off and the server logs a warning at startup, so set one before exposing it beyond
+localhost. The stdio MCP server is a local pipe started by its client and has no header to check. `/healthz` stays open.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -352,6 +375,7 @@ Set `SKILLAB_ROUTER_TOKEN` to require `Authorization: Bearer <token>` on `/v1/*`
 | GET | `/v1/malskill/{skill_id}` | MalSkill report for a skill |
 | POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
 | GET | `/v1/audit-log`, `/v1/audit-log/verify`, `/v1/audit-log/status` | Query or export (JSON/CSV) the local audit log, verify its hash chain, show where it is |
+| POST | `/v1/rate-limit-guardian`, `/v1/pii-scrubber`, `/v1/drift-detector`, `/v1/cost-sentinel` | The four watching Sentinels on data you send |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
 | GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
 
@@ -361,8 +385,12 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 15 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query` and `audit_log_verify`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 28 tools:
+`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `hallucination_fix`, `balance`, `rate_limit_guardian`, `pii_scrubber`, `drift_detector`, `cost_sentinel` and `p_delay`.
+
+The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
+`profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes `delay_ms`, `add_skills` and
+`balance` (settings for that package) and only requests a local draft. See [docs/style-twin.md](docs/style-twin.md).
 
 Claude Desktop (`claude_desktop_config.json`):
 
@@ -387,7 +415,7 @@ docker compose --profile ollama up -d     # plus an Ollama server; set SKILLAB_R
 ~~~
 
 The image runs as a non-root user and binds 0.0.0.0 inside the container. Compose publishes the port on 127.0.0.1 only. If you
-expose it further, set `SKILLAB_ROUTER_TOKEN`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
+expose it further, set `SKILLAB_ROUTER_KEY`. To give the container full SKILL.md text, mount a SkilLab-SKILLS checkout at
 `/skills` (see `compose.yaml`). For Ved in Docker, use the HTTP mode with
 `url: http://host.docker.internal:8788/mcp`, or join both stacks to one network.
 
@@ -452,7 +480,7 @@ SkilLab-SKILLS, SkilLab-test and SkilLab-hub. This section is the project-level 
 | Nightly real-provider tests | [`nightly.yml`](.github/workflows/nightly.yml), every night and on demand | (turned into a check by the next row) |
 | `nightly-gate / status` | every PR and push, in all four repos | all four repos |
 | `Ollama smoke (real tiny model)` | SkilLab-Router PRs and pushes | SkilLab-Router |
-| `golden-gate` | SkilLab-SKILLS PRs and pushes | SkilLab-SKILLS |
+| `qg` (QG, Quality Gate) | SkilLab-SKILLS PRs and pushes | SkilLab-SKILLS |
 | CI matrix (`test (...)` / `<os> / py<ver>`) | every PR and push | each repo |
 
 **Why there is a `nightly-gate` check.** A scheduled workflow runs on `main` on a timer, not on a pull request's commit,
@@ -483,7 +511,7 @@ python tools/project/sync_board.py --dry-run   # show what would change
 python tools/project/sync_board.py             # apply; idempotent; prints a one-line summary
 ~~~
 
-The script reads the latest `nightly.yml` run on SkilLab-Router's main and the latest `golden-gate.yml` run on
+The script reads the latest `nightly.yml` run on SkilLab-Router's main and the latest `qg.yml` run on
 SkilLab-SKILLS' main. It sets "Quality gate" on the two tracking items and adds every open `nightly-failure` issue from
 the four repos to the project as Failing. If a token is approved later, a classic PAT with only the `project` scope
 could run the same script from a scheduled workflow.
@@ -522,6 +550,198 @@ SkilLab-Router is independent code. It borrows these ideas, credited here:
 Skills, healers and their texts come from [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), which records each
 skill's source and licence. The router shows them in every result. [Ved](https://github.com/spiderth0n/SkilLab-Ved) is
 Apache-2.0, and this repo contains none of its code.
+
+## P-Delay (Professional Delay)
+
+P-Delay (`p-delay`, handy tier in SkilLab-SKILLS) adds a configurable pause before a skill runs. Three benefits:
+
+1. **Perceived significance.** A reply that arrives after a short, considered pause tends to read as more deliberate.
+2. **Pacing when busy.** When the system is busy, a short pause makes the gap before a reply read as natural.
+3. **Throttle and backpressure.** The pause spreads out bursts of requests, which helps avoid quota or rate-limit exhaustion. The delay does not restore tokens; it only paces the rate of requests.
+
+I kept P-Delay opt-in, so existing behaviour and timing stay the same until you turn it on. Code: `src/skillab_router/pdelay.py`.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `enabled: true` in the config file (`SKILLAB_PDELAY_CONFIG`, else `~/.skillab/p-delay.json`), `SKILLAB_PDELAY=on`, or per request |
+| Tier defaults | handy 400 ms, coding 800 ms, architecture 1500 ms, sentinel 1500 ms; change with `tiers` in the config file or `SKILLAB_PDELAY_<TIER>_MS` |
+| Per skill | `skills: {"<skill-id>": ms}` in the config file |
+| Per request | CLI `route --delay-ms N`, HTTP `POST /v1/route` field `delay_ms`, MCP `route_request` argument `delay_ms`; `pdelay` turns it on or off for one request |
+| Style-twin | a loaded style-twin profile's delay preference (`proficiency_vector.delay_ms`), or one derived from captured timing (median pause before complex answers) |
+| Cap | `max_delay_ms` (default 10000) |
+| Off switch | `SKILLAB_PDELAY=off` wins over every other source, except in the package step below |
+| Packages | Required, and more than 0. In order: `delay_ms` in the package request (CLI `--delay-ms`), `SKILLAB_PDELAY_PACKAGE_MS`, `package_delay_ms` in the config file, then a delay stored in the style-twin profile. Tier defaults do not count, and `max_delay_ms` still caps the value |
+
+Precedence: global off switch > per request > per skill > style-twin preference > tier default. The delay is applied just before the skill executes.
+
+The delay is a required field in a style-twin package because the pause is what turns installable software into something you work with. Without one, the package step stops with an error.
+
+Standalone: `skillab-router p-delay config`, `skillab-router p-delay resolve --tier coding`, `GET /v1/p-delay/config`, `POST /v1/p-delay/resolve`, MCP tool `p_delay`.
+
+## Skimmer
+
+Skimmer (`skimmer`, Sentinel tier in SkilLab-SKILLS; not a healer) skims the incoming prompt down to the keywords the user actually used. It removes only filler (greetings, pleasantries, polite openers and exact repeats of an earlier phrase), keeps every content keyword in the user's order and wording, adds no words and is deterministic. Quoted text, code, identifiers, numbers and non-English words are kept as written. When a loaded style-twin profile carries the user's personal keyword patterns (`personal_keywords` or `keyword_patterns`), words matching them are always kept. Code: `src/skillab_router/skimmer.py`.
+
+I kept Skimmer opt-in: `SKILLAB_SKIMMER=on`, `enabled: true` in its config file (`SKILLAB_SKIMMER_CONFIG`, else `~/.skillab/skimmer.json`), or per request with CLI `route --skim`, HTTP field `skim` or MCP argument `skim`. Routing always uses the original request; the skimmed prompt is used for the skill call only.
+
+Standalone: `skillab-router skimmer "your prompt" [--profile profile.json]`, `POST /v1/skimmer`, `GET /v1/skimmer/config`, MCP tool `skimmer`.
+
+## Combining Skimmer and P-Delay
+
+I kept the two independent: neither imports the other. The optional combine layer (`src/skillab_router/pacing.py`) can chain them: Skimmer first, then P-Delay, before the skill executes. Turn the chain on with `SKILLAB_CHAIN_SKIMMER_PDELAY=1`, or per request with CLI `route --chain`, HTTP field `chain` or MCP argument `chain`. When either acted, the route result includes a `pacing` object with the skimmed prompt, kept keywords, the delay, its source and the order.
+
+## Hallucination Guard
+
+Hallucination Guard (`hallucination-guard`, Sentinel tier in SkilLab-SKILLS; not a healer) checks a finished output before it is returned. It finds claims about skill names and ids, tiers, counts, MCP tools, commands, versions, links and known facts, and compares each one with the loaded catalog and this package's own tools, commands and version. Each claim is `verified` (a local source confirms it), `unverified` (no local source covers it) or in `conflict` (a local source contradicts it). Any conflict gives the verdict `flag`, otherwise `pass`; strict mode also flags unverified claims. Code: `src/skillab_router/hallucination_guard.py`, connected to the router by `src/skillab_router/guarding.py`.
+
+I built it to use fixed rules, never go online and never change or block the output. When it runs, the route result includes a `hallucination_guard` report; a flag also adds a note and a short spoken warning. It recognises common ways of stating these claims, so a pass means that no conflict was found, not that every sentence is true.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_HALLUCINATION_GUARD=on`, or `enabled: true` in the config file (`SKILLAB_HALLUCINATION_GUARD_CONFIG`, else `~/.skillab/hallucination-guard.json`) |
+| Per request | CLI `route --guard` or `--no-guard`, HTTP `POST /v1/route` field `guard`, MCP `route_request` argument `guard`; wins over the setting above |
+| Strict mode | `SKILLAB_HALLUCINATION_GUARD_STRICT=on` or `strict: true` |
+| Known facts | `facts: {"upload limit": "10 MB"}` in the config file |
+| Ignore | `ignore: ["my-draft-skill"]` in the config file |
+
+Standalone: `skillab-router hallucination-guard "the output" [--strict] [--fail-on-flag]`, `POST /v1/hallucination-guard`, `GET /v1/hallucination-guard/config`, MCP tool `hallucination_guard`.
+
+## Hallucination Fix
+
+Hallucination Fix (`hallucination-fix`, Sentinel tier in SkilLab-SKILLS; not a healer) works on content about a person: the questions [SkilLab-RAID](https://github.com/spiderth0n/SkilLab-RAID) generates, and the seed profile it builds. It looks for each named thing in the person's own answers. An invented question is swapped for a neutral one, and an invented keyword or trait is quarantined with the reason. It never guesses a replacement. Code: `src/skillab_router/hallucination_fix.py`, the same file as the skill's script.
+
+I made it a separate skill because Hallucination Guard only reports, and Guard compares with the catalog, which knows nothing about a person. It uses fixed word rules, so a paraphrase it can't match is treated as invented. I preferred that to letting a made-up habit into a profile.
+
+Standalone: `skillab-router hallucination-fix record.json`, `POST /v1/hallucination-fix`, MCP tool `hallucination_fix`. The record holds the answers, plus questions, a seed profile, or both.
+
+## Rate-limit Guardian
+
+Rate-limit Guardian (`rate-limit-guardian`, Sentinel tier in SkilLab-SKILLS; not a healer) compares the tokens a session has used with its quota before each model call. From 80 percent on it slows down, up to 5 seconds a call, and P-Delay does the waiting. If the largest call so far would no longer fit, the call is not made and the reply says so.
+
+It is off until you set a quota: `SKILLAB_SESSION_QUOTA=20000`, or `session_quota` in the config file. It counts only what the provider reports. A call without a count is listed as unmeasured, and I don't estimate it, so the real use can be higher than the report.
+
+Standalone: `skillab-router rate-limit-guardian 1200 900 --quota 5000`, `POST /v1/rate-limit-guardian`, MCP tool `rate_limit_guardian` (with `session_id` it reads a live session).
+
+## PII Scrubber
+
+PII Scrubber (`pii-scrubber`, Sentinel tier) replaces emails, phone numbers, payment cards, ID numbers, public IP addresses, street addresses and names you list with placeholders such as `[EMAIL_1]`. The Router uses it in three places: what it writes to the audit log, the evidence in the Sentinel queue, and every prompt for a provider that isn't on this computer. The provider only sees the placeholders. The Router puts the real values back into the reply.
+
+It is on by default. `SKILLAB_PII_SCRUBBER=off` turns it off. If the config file is broken, the log is still scrubbed. It goes by patterns, so it can't recognise a name nobody listed (`names` in the config file) or a phone number written in an unusual way. Keys and passwords stay with the audit log's own redaction.
+
+Standalone: `skillab-router pii-scrubber "text" [--name "Ana Ruiz"]`, `POST /v1/pii-scrubber`, MCP tool `pii_scrubber`.
+
+## Drift Detector
+
+Drift Detector (`drift-detector`, Sentinel tier) compares QG scores from different weeks with the QG baseline. It uses the tolerance in the baseline file. One measured week is never enough for a verdict, and runs on another model are left out. When a skill drifts, it names the drift healer that can write a proposal. It doesn't run QG itself and nothing runs it on a schedule: you give it the result files.
+
+Standalone: `skillab-router drift-detector qg-*.json --baseline evals/golden/baseline.json`, `POST /v1/drift-detector`, MCP tool `drift_detector`.
+
+## Cost Sentinel
+
+Cost Sentinel (`cost-sentinel`, Sentinel tier) adds up spend per skill and per request from the local audit log. It alerts when a request costs more than 3 times the median of the earlier ones for that skill, once there are 5. I put in no prices, because they change. Set them per million tokens in the config file. A model without a price stays unpriced, and then its tokens are compared instead.
+
+To check every request as it finishes, set `SKILLAB_COST_SENTINEL=on`. An alert is a note in the reply and never stops it. It needs the audit log, so with that off it has nothing to compare.
+
+Standalone: `skillab-router cost-sentinel [--prices FILE]`, `POST /v1/cost-sentinel`, MCP tool `cost_sentinel`.
+
+The settings for all four go in `~/.skillab/watch.json`, or the file in `SKILLAB_WATCH_CONFIG`:
+
+~~~json
+{"session_quota": 20000, "warn": 0.8, "names": ["Ana Ruiz"], "cost": true, "prices": {"my-model": {"in": 1.0, "out": 2.0}}}
+~~~
+
+The prices are placeholders. The code that connects them is `src/skillab_router/watching.py`. Each check is the same file as the skill's script.
+
+## Balance
+
+Balance (`balance`, architecture tier in SkilLab-SKILLS) judges the mix of tiers in a set of skills: too much coding, nothing handy, and so on. It turns the style-twin proficiency vector into a target share per tier, compares the skills with it, and answers `balanced`, `flag`, `refuse` or `not_judged` (a single skill is not a mix), with a corrective mix and catalog skills that would fill the gap.
+
+It runs in two places:
+
+- **Before a skill runs (off by default).** The Router runs one skill per request, so the combination is that skill plus up to 5 others this session used recently. Balance only advises here: the reply gets a `balance` report and, when the mix is off, a note. The skill still runs.
+- **When a style-twin package is requested (always on).** A `refuse` verdict stops the package, and `SKILLAB_BALANCE=off` does not change that. See [docs/style-twin.md](docs/style-twin.md#packaging).
+
+**How far to trust it:** Balance only reads the proficiency vector, and the scoring behind that vector is still a placeholder. Its advice is only as good as that vector. Without a loaded profile it uses the tier weights alone, which gives targets of 29% each for handy, coding and architecture and 14% for sentinel.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `flag_skew` | 0.25 | Flag a tier more than 25 points away from its target |
+| `refuse_skew` | 0.40 | Refuse a tier more than 40 points over its target, |
+| `min_excess` | 2 | when it is also at least 2 skills over |
+| `max_share` | 0.80 | Refuse any tier with more than 80% of the skills, whatever the vector says |
+| `min_skills` | 2 | Fewer skills than this are not judged |
+| `window` | 5 | How many recent session skills count with the next one |
+| `floor` | 0.5 | Added to every tier's score, so a score of 0 does not remove a tier |
+| `tier_weights` | sentinel 0.5, others 1 | Pull of each tier on the targets (config file or request only) |
+| `dimensions` | see `balance --config` | Which vector scores feed which tier (config file or request only) |
+
+Set them in the config file (`SKILLAB_BALANCE_CONFIG`, else `~/.skillab/balance.json`), with `SKILLAB_BALANCE_<SETTING>` such as `SKILLAB_BALANCE_MAX_SHARE=0.9`, or for one check or package. The request wins over the env var, and the env var over the file. A bad value is an error, never a silent default.
+
+Turn it on with `SKILLAB_BALANCE=on`, `enabled: true` in the config file, or per request with CLI `route --balance`, HTTP field `balance` or MCP argument `balance`. Code: `src/skillab_router/balance.py` (the math) and `src/skillab_router/balancing.py` (where the Router uses it).
+
+Standalone: `skillab-router balance ID...` or `--mix coding=4,handy=1` (`--set max_share=0.9`, `--fail-on-refuse`), `POST /v1/balance`, `GET /v1/balance/config`, MCP tool `balance`.
+
+## Polyglot
+
+Polyglot (`polyglot`, Handy tier in SkilLab-SKILLS) lets the user write in their own language while the router works on one standardized English prompt. It detects the language, translates the request to English with the router's configured model, trims it with Skimmer's keyword rules, routes and runs that prompt as usual, and translates the reply back. The reply opens with a short confirmation in the user's language that shows the prompt, for example `Esto es lo que voy a usar: review my Python function for errors`. Code: `src/skillab_router/polyglot.py`, connected to the router by `src/skillab_router/polyglotting.py`. Off by default.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_POLYGLOT=on`, or `enabled: true` in the config file (`SKILLAB_POLYGLOT_CONFIG`, else `~/.skillab/polyglot.json`). Ved uses it too when it is on |
+| Per request | CLI `route --polyglot` or `--no-polyglot`, HTTP `POST /v1/route` field `polyglot`, MCP `route_request` argument `polyglot`; wins over the setting above |
+| Language | Detected. To set it: CLI `--language hi`, HTTP or MCP `language`, or `language: "hi"` in the config file |
+| Hide the confirmation | `show_confirmation: false` in the config file |
+| Chain | Polyglot, then Skimmer, then P-Delay: `SKILLAB_CHAIN_POLYGLOT_SKIMMER_PDELAY=1`, CLI `route --polyglot-chain`, HTTP or MCP `polyglot_chain` |
+
+Detection uses fixed rules and no model: Unicode ranges for other scripts, common words and accents for Latin-script languages. It knows 31 languages, including English, Hindi, Spanish, French, German, Portuguese, Chinese, Japanese, Arabic, Russian, Bengali, Tamil and Telugu. A very short Latin-script message without common words counts as English, and so does Hindi typed in Latin letters, so set the language for those.
+
+Translation needs a real model, and its quality depends on that model. In a quick test with the small `qwen2.5:1.5b`, Spanish, French, Chinese, Japanese and Russian worked both ways; German, Portuguese, Arabic and Hindi requests were understood but their replies had meaning errors (Hindi replies were unusable), and Bengali, Tamil and Telugu failed. Use a larger multilingual model for those. With the offline fake model, or when a translation is not usable, Polyglot uses the original text or keeps that part in English and says so in a note. Code blocks are never translated, and links, numbers and technical terms that a translation drops are added back to the prompt. The `context` field and the structured `output` field are not translated. When it runs, the route result includes a `polyglot` object with the language, both prompts, the confirmation, the order and any part that stayed in English.
+
+Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`, `POST /v1/polyglot`, `GET /v1/polyglot/config`, MCP tool `polyglot`.
+
+## Language Engine
+
+The Language Engine keeps a request in the user's own language from start to finish, where Polyglot turns it into English and back. The router only has a hook for it (`src/skillab_router/languaging.py`). The engine is in [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/tree/SkilLab-Lingo-V1), so install that first. Off by default.
+
+It handles Hindi, Hinglish, Spanish, Tamil, Bengali and Arabic. Any other language, or a router without Lingo, falls back to Polyglot.
+
+| Setting | How |
+| --- | --- |
+| Turn on | `SKILLAB_LANGUAGE_ENGINE=on`, or `language_engine` in the router config |
+| Per request | CLI `route --language-engine`, HTTP `POST /v1/route` and MCP `route_request` field `language_engine`; wins over the setting above |
+| Chain | With `chain` on: Language Engine, then Skimmer, then P-Delay |
+
+The catalogue is in English, so the router looks a skill up with English words that a word list gives for the native ones. Those words are only for the lookup. The model gets the user's trimmed words and is told to answer in that language. If the skill or the router itself adds English text, such as a skill's fixed options, only that part is translated, with Polyglot's code. The result has a `language_engine` object with the language, what was trimmed, the lookup words and anything that stayed in English.
+
+How well the answer reads depends on the model.
+
+## Encrypted backup and restore
+
+I added `skillab-router backup` because the audit log and the style-twin state live only on this machine, and a lost disk
+lost them. It packs the audit log folder and `~/.skillab/styletwin` into one archive sealed with AES-256-GCM, under a key
+derived from your passphrase with scrypt. You supply the passphrase in `SKILLAB_BACKUP_PASSPHRASE`, or in a file named by
+`SKILLAB_BACKUP_PASSPHRASE_FILE`. Nothing generates or stores it. It needs the optional `cryptography` package:
+`pip install "skillab-router[backup]"`.
+
+~~~bash
+skillab-router backup create                 # writes ~/.skillab/backups/skillab-backup-<UTC time>.skb (folder 0700, file 0600)
+skillab-router backup list
+skillab-router backup restore ~/.skillab/backups/skillab-backup-<time>.skb [--overwrite]
+skillab-router backup delete --all           # or name the archives to delete
+~~~
+
+`$SKILLAB_BACKUP_DIR` or `--out DIR` changes the backup folder. Restore refuses to replace existing files unless you pass
+`--overwrite`. A wrong passphrase or a changed archive fails with an error and writes nothing.
+
+Schedule it with cron, for example nightly at 03:00 (the passphrase file must be readable only by you):
+
+~~~cron
+0 3 * * *  SKILLAB_BACKUP_PASSPHRASE_FILE=$HOME/.config/skillab-router/backup-passphrase skillab-router backup create
+~~~
+
+**Revoke is not a full erase.** Revoking style-twin consent still deletes the local copies under `~/.skillab/styletwin`,
+but it cannot reach archives written before the revoke. Those encrypted archives keep the old copies until you delete
+them. To erase them too, run `skillab-router backup delete --all`, and delete any copies you moved elsewhere.
 
 ## Licence
 

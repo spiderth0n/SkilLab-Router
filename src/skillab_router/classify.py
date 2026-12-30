@@ -203,6 +203,100 @@ def audit_log_intent(text: str) -> bool:
     return bool(AUDIT_LOG_RE.search(text or ""))
 
 
+# The watching Sentinels stay out of ordinary searches like the healers, so a request has to name one or plainly ask
+# for its job. I found out late that even "run cost sentinel" went to another skill.
+WATCHING_RES: dict[str, re.Pattern] = {
+    "rate-limit-guardian": re.compile(r"\b(session|token)s?('s)? (token )?(quota|budget)\b"
+                                      r"|\bthrottle (this|the|my) session\b", re.I),
+    "pii-scrubber": re.compile(r"\b(scrub|mask|redact|anonymi[sz]e|strip|remov(e|ing))\b.{0,30}"
+                               r"\b(personal (data|details|information)|pii)\b|\bscrub\b.{0,20}\b(emails?|phone numbers?)\b", re.I),
+    "drift-detector": re.compile(r"^(?=.*\bbaseline\b)(?=.*\b(skill|qg)\b)(?=.*\b(drift\w*|week\w*)\b)", re.I | re.S),
+    "cost-sentinel": re.compile(r"\b(spend|spent|costs?|spending)\b.{0,20}\b(per|each|every|this|that) (skill|request)\b"
+                                r"|\b(each|every|this|that|which) (skill|request)('s)? (really )?costs?\b", re.I),
+}
+
+
+def watching_intent(text: str) -> str | None:
+    """The watching Sentinel this request names or plainly asks for. Writing code about the topic is not such a request."""
+    text = text or ""
+    named = next((sid for sid in WATCHING_RES if re.search(rf"\b{sid.replace('-', '[- ]')}\b", text, re.I)), None)
+    if named or token_set(text) & (IMPLEMENTATION_WORDS | CODE_NOUNS):
+        return named
+    return next((sid for sid, rx in WATCHING_RES.items() if rx.search(text)), None)
+
+
+# Debugging a program (not a deployed production system, a browser page or an MCP server) is a job for the
+# general debugging skills, even when a specialist skill happens to mention "debug".
+DEBUG_REQUEST_WORDS = token_set("debug debugging debugger bug bugs diagnose diagnosing troubleshoot troubleshooting "
+                                "crash crashes traceback stacktrace")
+DEBUG_OTHER_DOMAIN = token_set("mcp production browser ui frontend webpage website playwright selenium css react vue "
+                               "performance slow latency memory kubernetes docker")
+OTHER_CODE_LANGUAGES = OTHER_LANGUAGES - PY_FRAMEWORKS
+# Writing general Python code (a function, script, module or CLI) belongs to the Python engineering skill when
+# no framework, platform or other language is named.
+PYTHON_CODE_VERBS = token_set("write writes writing create create implement implementing code coding build make "
+                              "parse parsing read reading")
+PYTHON_CODE_NOUNS = token_set("function function script module class code cli program snippet")
+PLATFORM_WORDS = token_set("event sourcing sourced log logs azure aws gcp google snowflake kubernetes docker lambda "
+                           "spark notebook agent agents sdk api")
+# Dockerfiles and container images are Docker work unless a cloud platform is named.
+DOCKER_WORDS = token_set("dockerfile dockerfiles docker dockerize dockerise containerize containerise container "
+                         "containers")
+DOCKER_PLATFORM_WORDS = token_set("azure aks aws gcp google amazon ecs eks cloud kubernetes kubernete")
+
+
+def python_debug_intent(text: str) -> bool:
+    """Debugging code, with Python named or no other language named."""
+    toks = token_set(text)
+    if not toks & DEBUG_REQUEST_WORDS or toks & DEBUG_OTHER_DOMAIN:
+        return False
+    if toks & (REVIEW_VERBS | PR_WORDS):     # reviewing code for bugs is a review, not a debugging session
+        return False
+    if "python" in toks:
+        return not toks & (OTHER_CODE_LANGUAGES - {"python"})
+    return not toks & OTHER_CODE_LANGUAGES
+
+
+def python_code_intent(text: str) -> bool:
+    """Writing general Python code: Python named, a code verb or code noun, no framework/platform/other language."""
+    toks = token_set(text)
+    if "python" not in toks or not (toks & PYTHON_CODE_VERBS or toks & PYTHON_CODE_NOUNS):
+        return False
+    if toks & DEBUG_REQUEST_WORDS:
+        return False
+    return not toks & (PY_FRAMEWORKS | PLATFORM_WORDS | (OTHER_CODE_LANGUAGES - {"python"}))
+
+
+# Reading or parsing CSV data is general scripting work for the Python engineering skill. Skills that merely
+# mention CSV as an input format (for example org-chart-fetch, whose trigger says "HR, CSV or directory data")
+# otherwise win on the word "csv". Left alone when another language, a data library, a platform, or a
+# CSV-consuming task (an org chart, a chart, an export, a log, a spreadsheet) is named.
+CSV_WORDS = token_set("csv csvs tsv")
+CSV_PARSE_VERBS = token_set("parse parsing parser parsers read reading load loading open opening import importing "
+                            "extract process processing ingest convert")
+CSV_OTHER_TASK = token_set("org organization organisation chart charts diagram hierarchy reporting hr employee "
+                           "employees directory export exports log logs audit spreadsheet excel sheets dashboard "
+                           "plot graph upload database sql table postgres postgresql mysql sqlite mongodb")
+
+
+def csv_parse_intent(text: str) -> bool:
+    """Parsing/reading CSV data, with no other language, data library, platform or CSV-consuming task named."""
+    toks = token_set(text)
+    if not toks & CSV_WORDS:
+        return False
+    if not (toks & CSV_PARSE_VERBS or "python" in toks):
+        return False
+    if toks & DEBUG_REQUEST_WORDS or toks & CSV_OTHER_TASK:
+        return False
+    return not toks & (PY_FRAMEWORKS | PLATFORM_WORDS | (OTHER_CODE_LANGUAGES - {"python"}))
+
+
+def dockerfile_intent(text: str) -> bool:
+    """A Dockerfile, Docker image or containerising, with no cloud platform named."""
+    toks = token_set(text)
+    return bool(toks & DOCKER_WORDS) and not toks & DOCKER_PLATFORM_WORDS and "python" not in toks
+
+
 def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]:
     """Skills to lift to the top for recognised task intents, as (skill id, label)."""
     # A healing request (heal/repair/fix/failing/broken ...) is left to the healers unless it asks about malice.
@@ -211,11 +305,21 @@ def intent_preferences(text: str, cues: dict[str, int]) -> list[tuple[str, str]]
         return [("malskill", "malskill-check")]
     if audit_log_intent(text):
         return [("audit-log", "audit-log")]
+    if sid := watching_intent(text):
+        return [(sid, "watching-sentinel")]
     if cues.get("sentinel", 0) > 0:
         return []
     out = []
     if python_task_intent(text):
         out.append(("python-engineering", "python-task"))
+    if python_debug_intent(text):
+        out.append(("diagnosing-bugs", "debug-code"))
+    if python_code_intent(text):
+        out.append(("python-engineering", "python-code"))
+    if csv_parse_intent(text):
+        out.append(("python-engineering", "csv-parse"))
+    if dockerfile_intent(text):
+        out.append(("docker-expert", "dockerfile"))
     if pr_review_intent(text):
         out.append(("pr-review-expert", "pr-review"))
     if email_campaign_intent(text):
@@ -313,6 +417,17 @@ class KeywordClassifier:
             kept.append(h)
         hits = kept
         hits.sort(key=lambda h: (-h.score, h.skill.id))
+        if prefs and hits:
+            # The new general intents only correct a wrong leader. When the leader is already a fitting skill
+            # (a debugging skill for a debugging request, a Docker skill for a Dockerfile), keep the ranking,
+            # including an ambiguous shortlist the user is asked to choose from.
+            leader = hits[0].skill.id
+            fitting = {"debug-code": lambda i: "debug" in i or "bug" in i,
+                       "python-code": lambda i: i == "python-engineering",
+                       "csv-parse": lambda i: i == "python-engineering",
+                       "dockerfile": lambda i: "docker" in i or "container" in i}
+            prefs = [(sid, label) for sid, label in prefs
+                     if sid == leader or label not in fitting or not fitting[label](leader)]
         if prefs:
             top = hits[0].score if hits else 0.0
             for sid, label in reversed(prefs):
