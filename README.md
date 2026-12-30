@@ -32,6 +32,8 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Ved](#ved)
 - [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V1)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
+- [MalSkill: pre-execution check and quarantine](#malskill-pre-execution-check-and-quarantine)
+- [Local audit log (audit-log Sentinel)](#local-audit-log-audit-log-sentinel)
 - [Providers](#providers)
 - [Catalog sources](#catalog-sources)
 - [CLI](#cli)
@@ -47,6 +49,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Design references and credits](#design-references-and-credits)
 - [P-Delay (Professional Delay)](#p-delay-professional-delay)
 - [Skimmer](#skimmer)
+- [Combining Skimmer and P-Delay](#combining-skimmer-and-p-delay)
 - [Hallucination Guard](#hallucination-guard)
 - [Hallucination Fix](#hallucination-fix)
 - [Rate-limit Guardian](#rate-limit-guardian)
@@ -56,6 +59,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Balance](#balance)
 - [Polyglot](#polyglot)
 - [Language Engine](#language-engine)
+- [Encrypted backup and restore](#encrypted-backup-and-restore)
 - [Licence](#licence)
 
 ## Quick start

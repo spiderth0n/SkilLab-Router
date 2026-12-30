@@ -117,7 +117,7 @@ def p_delay(action: str = typer.Argument("config", help="config or resolve"), ti
     prof = _json.loads(_Path(profile).expanduser().read_text(encoding="utf-8")) if profile else None
     if prof is not None:
         prof = with_delay_field(prof)
-    out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=False if pdelay.switched_off() else True), True)
+    out(pdelay.resolve(tier, skill, request_ms, None, prof, enabled=not pdelay.switched_off()), True)
 
 
 @app.command("polyglot")
