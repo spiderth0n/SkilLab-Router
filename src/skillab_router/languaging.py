@@ -73,6 +73,16 @@ def begin(router: Any, request: str, session_id: str | None, on: bool | None, op
     return {**ours, "request": prep["trimmed"]}
 
 
+CHAIN_BY_DEFAULT = ("ta",)      # Tamil passed the Quality Gate chained and not alone, so Tamil goes through Skimmer and P-Delay unless told not to
+
+
+def default_chain(lang: dict[str, Any] | None, chain: bool | None) -> bool | None:
+    """Tamil takes the chain path (Language Engine, then Skimmer, then P-Delay) as its main path."""
+    if chain is None and lang and lang.get("code") in CHAIN_BY_DEFAULT:
+        return True
+    return chain
+
+
 def for_graph(state: dict[str, Any] | None) -> dict[str, Any] | None:
     return {"code": state["code"], "query": state["query"]} if state else None
 

@@ -176,3 +176,11 @@ def test_hallucination_fix_understands_a_native_no():
     rep = hf.fix({"answers": ["मैं कैलकुलेटर नहीं चलाता।"], "seed": {"personal_keywords": ["कैलकुलेटर"]}})
     assert rep["verdict"] == "quarantined"
     assert hf.fix({"answers": ["मैं कैलकुलेटर चलाता हूँ।"], "seed": {"personal_keywords": ["कैलकुलेटर"]}})["verdict"] == "clean"
+
+
+def test_tamil_takes_the_chain_by_default_and_can_be_told_not_to():
+    ta = "வணக்கம், இந்தக் கூட்டத்தின் சுருக்கம் எழுது. நன்றி!"
+    res = make().route(ta, clarify=False, language_engine=True)
+    assert res.language_engine["language"]["code"] == "ta" and res.pacing["order"] == ["skimmer", "p_delay"]
+    assert make().route(ta, clarify=False, language_engine=True, chain=False).pacing is None
+    assert make().route(HI, clarify=False, language_engine=True).pacing is None
