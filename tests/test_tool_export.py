@@ -54,7 +54,7 @@ def test_cli_exports_writes_and_checks(tmp_path):
 
     path = tmp_path / "tools.manifest.json"
     assert runner.invoke(cli.app, ["tools", "--write", str(path)]).exit_code == 0
-    assert path.read_bytes() == MANIFEST.read_bytes()
+    assert path.read_bytes() == MANIFEST.read_bytes().replace(b"\r\n", b"\n")
     assert runner.invoke(cli.app, ["tools", "--check", str(path)]).exit_code == 0
     path.write_text("{}\n", encoding="utf-8")
     assert runner.invoke(cli.app, ["tools", "--check", str(path)]).exit_code == 1
@@ -96,3 +96,14 @@ def test_parity_doors_are_registered_and_http_lists_same_tools(monkeypatch):
     result = CliRunner().invoke(cli.app, ["mcp", "--once", live()[0]["name"], "--args", "{}"])
     assert result.exit_code == 0, result.output
     assert calls == [(live()[0]["name"], {})]
+
+
+def test_manifest_check_accepts_windows_line_endings(tmp_path):
+    from skillab_router.tool_export import matches, render
+
+    data = export_tools()
+    path = tmp_path / "tools.manifest.json"
+    path.write_bytes(render(data).replace(chr(10), chr(13) + chr(10)).encode("utf-8"))
+    assert matches(path, data)
+    path.write_bytes(b"{}")
+    assert not matches(path, data)

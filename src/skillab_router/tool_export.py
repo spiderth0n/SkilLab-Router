@@ -134,7 +134,9 @@ def write_manifest(path: Path, data: dict[str, Any]) -> None:
 
 
 def matches(path: Path, data: dict[str, Any]) -> bool:
-    return path.is_file() and path.read_bytes() == render(data).encode("utf-8")
+    # Git may check the file out with CRLF on Windows.
+    normalized = path.read_bytes().replace(b"\r\n", b"\n") if path.is_file() else b""
+    return normalized == render(data).encode("utf-8")
 
 
 def main(argv: list[str] | None = None) -> int:
