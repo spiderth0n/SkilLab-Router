@@ -449,12 +449,11 @@ integration tests against it, so a pull request that breaks the Ollama adapter f
 ## Nightly real-provider tests
 
 [`.github/workflows/nightly.yml`](.github/workflows/nightly.yml) runs every night at 20:30 UTC (02:00 IST), and on demand
-from the Actions tab (`workflow_dispatch`).
+from the Actions tab (`workflow_dispatch`). It uses only GitHub's built-in per-run `GITHUB_TOKEN`; the workflows read no other secrets.
 
 | Job | Runs | Model | Secrets |
 |---|---|---|---|
 | `ollama` | always | `qwen2.5:0.5b` on Ollama v0.40.22, installed CPU-only on `ubuntu-latest`, binary and model cached | none |
-| `hosted` | only for providers whose secrets are set | OpenAI, Anthropic (Claude Haiku), Cloudflare, xAI, Gemini, Emergent | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN`, `XAI_API_KEY`, `GEMINI_API_KEY`, `EMERGENT_LLM_KEY` |
 | `report` | when a scheduled run fails | | the built-in `GITHUB_TOKEN` |
 
 - **Ollama fails loudly.** The job sets `SKILLAB_REQUIRE_OLLAMA=1`, which turns "no Ollama server" from a skip into a failure,
@@ -521,7 +520,7 @@ could run the same script from a scheduled workflow.
 - **Real models are lightly tested in CI.** Every default test uses the offline fake model, so the tests check routing, the graph,
   healing and the interfaces, not answer quality. The OpenAI, Anthropic, Ollama, Cloudflare, xAI, Gemini and Emergent adapters are tested against
   mocked HTTP shapes only in the default suite. Ollama runs against a real tiny model on every PR and every night; the hosted
-  providers run nightly only once their secrets are added, and none are set today.
+  providers are not run in CI.
 - **The keyword classifier is lexical.** It has no embeddings, so synonyms it has never seen (for example "workout" when the
   skills say "fitness") can miss. When nothing scores well, the router gives a direct answer and suggests skills. Use
   `--classifier llm` with a real model for better recall.
