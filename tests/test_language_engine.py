@@ -15,6 +15,7 @@ HI_TRIMMED = "मेरे ग्राहक के लिए इनवॉइ�
 ASKS = {"hi": HI, "ta": "வணக்கம், இந்தக் கூட்டத்தின் சுருக்கம் எழுது. நன்றி!", "bn": "নমস্কার, এই বৈঠকের সারাংশ লেখো। ধন্যবাদ!", "es": "Hola, resume esta reunión. ¡Gracias!",
         "ar": "مرحبا، اكتب ملخص هذا الاجتماع. شكرا!", "hi-Latn": "Hi, is meeting ka saransh likho please. Thanks!"}
 lingo = pytest.importorskip("skillab_lingo")
+UNSUPPORTED = ("bn", "hi-Latn")      # recognized, but routed by Polyglot until they pass the Quality Gate
 
 
 @pytest.fixture(autouse=True)
@@ -59,6 +60,8 @@ def test_off_by_default():
 
 @pytest.mark.parametrize("code", ASKS)
 def test_every_language_reaches_a_skill_without_translation(code):
+    if code in UNSUPPORTED:
+        pytest.skip("recognized but unsupported: Polyglot handles it, see below")
     r = make()
     res = r.route(ASKS[code], clarify=False, language_engine=True)
     assert res.language_engine["language"]["code"] == code and res.polyglot is None
@@ -119,6 +122,8 @@ def test_three_switches(monkeypatch, how):
 
 @pytest.mark.parametrize("code", ASKS)
 def test_chain_with_skimmer_and_pdelay(code):
+    if code in UNSUPPORTED:
+        pytest.skip("recognized but unsupported: Polyglot handles it, see below")
     r = make()
     res = r.route(ASKS[code], clarify=False, language_engine=True, chain=True)
     assert res.language_engine["order"] == ["language_engine", "skimmer", "p_delay"] and r.waits
@@ -184,3 +189,12 @@ def test_tamil_takes_the_chain_by_default_and_can_be_told_not_to():
     assert res.language_engine["language"]["code"] == "ta" and res.pacing["order"] == ["skimmer", "p_delay"]
     assert make().route(ta, clarify=False, language_engine=True, chain=False).pacing is None
     assert make().route(HI, clarify=False, language_engine=True).pacing is None
+
+
+@pytest.mark.parametrize("code", UNSUPPORTED)
+def test_bengali_and_hinglish_are_recognized_but_go_to_polyglot(code):
+    assert lingo.detect(ASKS[code])["code"] == code
+    res = make().route(ASKS[code], clarify=False, language_engine=True)
+    assert res.polyglot and res.polyglot["order"] == ["polyglot"]
+    assert res.language_engine["supported"] is False and res.language_engine["fallback"] == "polyglot"
+    assert res.display.startswith(res.language_engine["note"]) and "Polyglot" in res.display
