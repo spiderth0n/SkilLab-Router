@@ -146,9 +146,9 @@ def test_sessions_persist_across_instances(catalog, tmp_path):
     assert Router(cfg, catalog=catalog).resume("s2", "2").status == "ok" and ask.status == "needs_input"
 
 
-def test_info_and_search(router):
+def test_info_and_search(router, bundled_snapshot):
     info = router.info()
-    assert info["catalog"]["total"] == 1382 and info["provider"]["offline"]
+    assert info["catalog"]["total"] == len(bundled_snapshot["skills"]) and info["provider"]["offline"]
     assert router.search("postmortem")[0]["id"] == "postmortem"
     assert router.get_skill("postmortem")["id"] == "postmortem"
 
