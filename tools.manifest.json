@@ -1,0 +1,1056 @@
+{
+  "schema_version": 1,
+  "generated": true,
+  "notice": "Generated from the Router MCP tools/list response; do not edit.",
+  "server": "skillab-router",
+  "count": 28,
+  "tools": [
+    {
+      "name": "route_request",
+      "description": "Route a natural-language request to the best SkilLab skill, run it, check it with the Sentinel healers and return the result with a speech-ready line and next options.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "skill": {
+            "type": "string",
+            "description": "Force a skill id"
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inputs": {
+            "type": "object"
+          },
+          "clarify": {
+            "type": "boolean",
+            "description": "Ask when two skills tie (default true)"
+          },
+          "runtime": {
+            "type": "string",
+            "description": "Sandbox the skill call: firecracker (Linux+KVM) or fake"
+          },
+          "delay_ms": {
+            "type": "number",
+            "description": "P-Delay: per-request delay in ms before the skill runs"
+          },
+          "skim": {
+            "type": "boolean",
+            "description": "Skimmer: skim the prompt to the user's keywords before the skill runs"
+          },
+          "pdelay": {
+            "type": "boolean",
+            "description": "P-Delay: turn the delay on or off for this request"
+          },
+          "chain": {
+            "type": "boolean",
+            "description": "Run Skimmer then P-Delay before the skill runs"
+          },
+          "guard": {
+            "type": "boolean",
+            "description": "Hallucination Guard: check the finished output against local facts"
+          },
+          "polyglot": {
+            "type": "boolean",
+            "description": "Polyglot: work on a standardized English prompt and reply in the user's language"
+          },
+          "language_engine": {
+            "type": "boolean",
+            "description": "Language Engine: work in the user's own language, without English in between"
+          },
+          "polyglot_chain": {
+            "type": "boolean",
+            "description": "Run Polyglot, then Skimmer, then P-Delay"
+          },
+          "language": {
+            "type": "string",
+            "description": "Polyglot: the request's language (code or name) instead of detection"
+          },
+          "balance": {
+            "type": "boolean",
+            "description": "Balance: judge this skill with the session's recent ones before it runs"
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/route"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once route_request --args JSON",
+          "dedicated": [
+            "skillab-router route"
+          ]
+        }
+      }
+    },
+    {
+      "name": "ved_ask",
+      "description": "Voice-first variant of route_request for Ved: returns SAY (speech-ready), DETAILS and OPTIONS as plain text. Answers a pending question when the session has one.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/ved"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once ved_ask --args JSON",
+          "dedicated": [
+            "skillab-router ved"
+          ]
+        }
+      }
+    },
+    {
+      "name": "resume_session",
+      "description": "Answer the router's pending question (for example which skill to use) and continue.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "answer"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/sessions/{session_id}/resume"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once resume_session --args JSON",
+          "dedicated": [
+            "skillab-router resume"
+          ]
+        }
+      }
+    },
+    {
+      "name": "classify_intent",
+      "description": "Classify a request: intent kind, tier, confidence and the skill shortlist. Runs nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/classify"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once classify_intent --args JSON",
+          "dedicated": [
+            "skillab-router classify"
+          ]
+        }
+      }
+    },
+    {
+      "name": "search_skills",
+      "description": "Ranked search over the SkilLab-SKILLS catalog.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "tier": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/skills"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once search_skills --args JSON",
+          "dedicated": [
+            "skillab-router skills"
+          ]
+        }
+      }
+    },
+    {
+      "name": "list_skills",
+      "description": "List skills, optionally by tier (handy, coding, architecture, sentinel) and category.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/skills"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once list_skills --args JSON",
+          "dedicated": [
+            "skillab-router skills"
+          ]
+        }
+      }
+    },
+    {
+      "name": "get_skill",
+      "description": "One skill's definition and, when available, its SKILL.md.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/skills/{skill_id}"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once get_skill --args JSON",
+          "dedicated": [
+            "skillab-router show"
+          ]
+        }
+      }
+    },
+    {
+      "name": "list_healers",
+      "description": "The Sentinel healers the router uses for failure recovery.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/healers"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once list_healers --args JSON",
+          "dedicated": [
+            "skillab-router healers"
+          ]
+        }
+      }
+    },
+    {
+      "name": "sentinel_check",
+      "description": "Check any output for drift, hallucination, format loss or context overflow and name the healer that fits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "skill_id": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request",
+          "output"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/sentinel/check"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once sentinel_check --args JSON",
+          "dedicated": [
+            "skillab-router check"
+          ]
+        }
+      }
+    },
+    {
+      "name": "heal_skill",
+      "description": "Ask the matching Sentinel healer to diagnose a skill's failure and propose a patch (proposal only, never applied).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skill_id": {
+            "type": "string"
+          },
+          "failure": {
+            "type": "string"
+          },
+          "results_path": {
+            "type": "string"
+          },
+          "failure_class": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "skill_id",
+          "failure"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/sentinel/heal"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once heal_skill --args JSON",
+          "dedicated": [
+            "skillab-router heal"
+          ]
+        }
+      }
+    },
+    {
+      "name": "sentinel_queue",
+      "description": "Unclassified failures clustered by the self-expanding healer for review.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "min_size": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/sentinel/queue"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once sentinel_queue --args JSON",
+          "dedicated": [
+            "skillab-router queue"
+          ]
+        }
+      }
+    },
+    {
+      "name": "speak",
+      "description": "Turn Markdown into one short, speech-ready paragraph.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "max_words": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/speech"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once speak --args JSON",
+          "dedicated": [
+            "skillab-router speak"
+          ]
+        }
+      }
+    },
+    {
+      "name": "audit_log_query",
+      "description": "Query the local audit log (audit-log Sentinel): routing decisions, MalSkill verdicts, skill executions, heal attempts and outcomes, quarantines. Filter by event, skill, outcome, source, time or text; format json or csv. Logs stay on this machine.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event": {
+            "type": "string",
+            "enum": [
+              "skill_execution",
+              "routing_decision",
+              "heal_attempt",
+              "heal_outcome",
+              "malskill_verdict",
+              "quarantine",
+              "other"
+            ]
+          },
+          "skill": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "json",
+              "csv"
+            ]
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/audit-log"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once audit_log_query --args JSON",
+          "dedicated": [
+            "skillab-router audit-log"
+          ]
+        }
+      }
+    },
+    {
+      "name": "audit_log_verify",
+      "description": "Check the local audit log's hash chain and report any edited, removed or reordered entries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/audit-log/verify"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once audit_log_verify --args JSON",
+          "dedicated": [
+            "skillab-router audit-log"
+          ]
+        }
+      }
+    },
+    {
+      "name": "style_twin_dashboard",
+      "description": "Style-twin dashboard step: style summary, deciphered prompting level, ranked candidate skills and style conflicts, and whether the loaded modulator profile or the built-in sample is in use.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "profile": {
+            "type": "object",
+            "description": "Optional modulator output to load (python -m styletwin modulate --out profile.json)"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/style-twin/dashboard"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once style_twin_dashboard --args JSON",
+          "dedicated": [
+            "skillab-router style-twin"
+          ]
+        }
+      }
+    },
+    {
+      "name": "style_twin_review",
+      "description": "Confirm or edit the style-twin profile before packaging: accept or reject candidate skills, edit traits, set the runtime policy.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rejected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trait_edits": {
+            "type": "object"
+          },
+          "runtime_policy": {
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "profile": {
+            "type": "object",
+            "description": "Optional modulator output to load before reviewing"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/style-twin/review"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once style_twin_review --args JSON",
+          "dedicated": [
+            "skillab-router style-twin"
+          ]
+        }
+      }
+    },
+    {
+      "name": "style_twin_package",
+      "description": "Request a local draft package of the confirmed style-twin selection. Refused when Balance finds the tier mix too far off or when no delay is configured. Nothing is published.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "delay_ms": {
+            "type": "number",
+            "description": "P-Delay value for the package in ms, more than 0; needed unless one is configured"
+          },
+          "add_skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Library skills to add to the accepted ones"
+          },
+          "balance": {
+            "type": "object",
+            "description": "Balance settings for this package, for example max_share"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/style-twin/package"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once style_twin_package --args JSON",
+          "dedicated": [
+            "skillab-router style-twin"
+          ]
+        }
+      }
+    },
+    {
+      "name": "balance",
+      "description": "Balance: judge the tier mix of a skill combination against the style-twin proficiency vector. Gives a verdict (balanced, flag, refuse or not_judged), a corrective mix and skills that would fill the gap. Runs nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Skill ids to judge together"
+          },
+          "mix": {
+            "type": "object",
+            "description": "Skills per tier instead of ids, for example coding: 4"
+          },
+          "profile": {
+            "type": "object",
+            "description": "Modulator output or proficiency vector; default: the loaded one"
+          },
+          "overrides": {
+            "type": "object",
+            "description": "Balance settings for this check"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/balance"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once balance --args JSON",
+          "dedicated": [
+            "skillab-router balance"
+          ]
+        }
+      }
+    },
+    {
+      "name": "skimmer",
+      "description": "Skimmer (Sentinel): skim a prompt down to the user's own keywords, keeping their order and wording and adding no words. Uses personal keyword patterns from a style-twin profile when given. Runs nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "object",
+            "description": "Optional style-twin profile with personal keyword patterns"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/skimmer"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once skimmer --args JSON",
+          "dedicated": [
+            "skillab-router skimmer"
+          ]
+        }
+      }
+    },
+    {
+      "name": "polyglot",
+      "description": "Polyglot: detect the language of a request, turn it into a standardized English prompt that keeps the user's keywords, and give a confirmation line in the user's language. Routes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "Language code or name instead of detection"
+          },
+          "detect_only": {
+            "type": "boolean",
+            "description": "Only detect the language; no model call"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/polyglot"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once polyglot --args JSON",
+          "dedicated": [
+            "skillab-router polyglot"
+          ]
+        }
+      }
+    },
+    {
+      "name": "hallucination_guard",
+      "description": "Hallucination Guard (Sentinel): check the claims in an output (skill names, tiers, counts, tools, commands, versions, links) against the local catalog and manifests. Reports each as verified, unverified or conflict, with a pass or flag verdict. Runs nothing and changes nothing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "strict": {
+            "type": "boolean",
+            "description": "Flag unverified claims too"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/hallucination-guard"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once hallucination_guard --args JSON",
+          "dedicated": [
+            "skillab-router hallucination-guard"
+          ]
+        }
+      }
+    },
+    {
+      "name": "hallucination_fix",
+      "description": "Hallucination Fix (Sentinel): find invented content in interview questions or a seed profile by comparing them with the person's own answers, then correct or quarantine it. Never guesses a replacement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "object",
+            "description": "{answers: [{id, text}], questions: [{id, text, template, slots, fallback}], seed}"
+          }
+        },
+        "required": [
+          "record"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/hallucination-fix"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once hallucination_fix --args JSON",
+          "dedicated": [
+            "skillab-router hallucination-fix"
+          ]
+        }
+      }
+    },
+    {
+      "name": "rate_limit_guardian",
+      "description": "Rate-limit Guardian (Sentinel): compare the measured tokens of a session with its quota and answer allow, throttle (with a pause), stop or not_judged.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "calls": {
+            "type": "array",
+            "description": "Measured tokens per call; null when the provider gave no count"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Check this Router session instead"
+          },
+          "quota": {
+            "type": "number",
+            "description": "Session quota in tokens; default: the configured one"
+          },
+          "warn": {
+            "type": "number"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/rate-limit-guardian"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once rate_limit_guardian --args JSON",
+          "dedicated": [
+            "skillab-router rate-limit-guardian"
+          ]
+        }
+      }
+    },
+    {
+      "name": "pii_scrubber",
+      "description": "PII Scrubber (Sentinel): replace personal data in a text (emails, phones, cards, ID numbers, addresses, listed names) with placeholders. The report never shows the values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names to replace"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/pii-scrubber"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once pii_scrubber --args JSON",
+          "dedicated": [
+            "skillab-router pii-scrubber"
+          ]
+        }
+      }
+    },
+    {
+      "name": "drift_detector",
+      "description": "Drift Detector (Sentinel): compare a skill's measured QG scores, week by week, with its QG baseline: steady, slipping, drifting or not_enough_data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "description": "QG result files, or rows with skill, date and score"
+          },
+          "baseline": {
+            "type": "object",
+            "description": "QG baseline file, or {skill: score}"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "first_run": {
+            "type": "boolean",
+            "description": "Use the first measured run for a skill without a baseline"
+          }
+        },
+        "required": [
+          "runs"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/drift-detector"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once drift_detector --args JSON",
+          "dedicated": [
+            "skillab-router drift-detector"
+          ]
+        }
+      }
+    },
+    {
+      "name": "cost_sentinel",
+      "description": "Cost Sentinel (Sentinel): spend per skill and per request from measured tokens and set prices, with alerts on unusual requests. Without records it reads the local audit log.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "records": {
+            "type": "array",
+            "description": "Requests, oldest first: skill, request, model, tokens_in, tokens_out or cost"
+          },
+          "prices": {
+            "type": "object",
+            "description": "Price per million tokens: {model: {in, out}}"
+          },
+          "factor": {
+            "type": "number"
+          },
+          "min_history": {
+            "type": "integer"
+          },
+          "skill": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/cost-sentinel"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once cost_sentinel --args JSON",
+          "dedicated": [
+            "skillab-router cost-sentinel"
+          ]
+        }
+      }
+    },
+    {
+      "name": "p_delay",
+      "description": "P-Delay (Professional Delay): resolve the configurable pause before a skill runs for a tier, skill or request, from tier defaults, per-skill and per-request overrides and the style-twin delay preference. Never waits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tier": {
+            "type": "string",
+            "description": "handy, coding, architecture or sentinel"
+          },
+          "skill": {
+            "type": "string"
+          },
+          "request_ms": {
+            "type": "number"
+          },
+          "skill_ms": {
+            "type": "number"
+          },
+          "profile": {
+            "type": "object",
+            "description": "Optional style-twin profile with a delay preference"
+          }
+        },
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/p-delay/resolve"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once p_delay --args JSON",
+          "dedicated": [
+            "skillab-router p-delay"
+          ]
+        }
+      }
+    },
+    {
+      "name": "router_info",
+      "description": "Version, engine, provider and catalog counts.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "GET /v1/info"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once router_info --args JSON",
+          "dedicated": [
+            "skillab-router info"
+          ]
+        }
+      }
+    }
+  ]
+}

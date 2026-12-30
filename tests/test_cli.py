@@ -60,8 +60,8 @@ def test_ved_commands():
     assert entry == {"name": "skillab-router", "url": "http://localhost:8788/mcp", "token": "t"}
 
 
-def test_mcp_once_graph_info_version_demo():
-    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == 1381
+def test_mcp_once_graph_info_version_demo(default_catalog_total):
+    assert json.loads(ok("mcp", "--once", "router_info"))["catalog"]["total"] == default_catalog_total
     assert "classify -- clarify --> clarify" in ok("graph")
     assert json.loads(ok("info"))["engine"] in ("builtin", "langgraph")
     assert ok("version").strip()

@@ -327,6 +327,7 @@ class Router:
             poly = polyglotting.begin(self, native["request"], session_id, native["polyglot"])
             request = poly["request"]
             chain = True if chain is None and poly["chain"] else chain
+            chain = languaging.default_chain(self._lang, chain)
         self._audit_depth = getattr(self, "_audit_depth", 0) + 1
         try:
             res = self._route(request, session_id, context, constraints, inputs, skill, clarify, runtime,

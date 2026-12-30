@@ -509,7 +509,7 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from .styletwin_delay import with_delay_field
 
         prof = with_delay_field(body.profile) if body.profile else None
-        return {**pdelay.resolve(body.tier, body.skill, body.request_ms, body.skill_ms, prof, enabled=False if pdelay.switched_off() else True),
+        return {**pdelay.resolve(body.tier, body.skill, body.request_ms, body.skill_ms, prof, enabled=not pdelay.switched_off()),
                 "next_options": ["Apply it on a request: POST /v1/route with delay_ms", "Turn P-Delay off: SKILLAB_PDELAY=off"]}
 
     @app.get("/v1/p-delay/config", tags=["p-delay"], dependencies=[Depends(auth)])

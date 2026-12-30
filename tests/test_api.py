@@ -9,9 +9,9 @@ def client(router):
     return TestClient(create_app(router, token=""))
 
 
-def test_health_info_openapi_and_pwa(client):
+def test_health_info_openapi_and_pwa(client, bundled_snapshot):
     assert client.get("/healthz").json()["ok"]
-    assert client.get("/v1/info").json()["catalog"]["total"] == 1381
+    assert client.get("/v1/info").json()["catalog"]["total"] == len(bundled_snapshot["skills"])
     paths = client.get("/openapi.json").json()["paths"]
     for p in ("/v1/route", "/v1/sessions/{session_id}/resume", "/v1/skills", "/v1/sentinel/check", "/v1/ved", "/mcp"):
         assert p in paths

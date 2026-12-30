@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from .textutil import sentences, strip_markdown, truncate_words
+from .textutil import strip_markdown, truncate_words
 
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\U00002600-\U000027BF\U0001F000-\U0001F2FF]")
 _BULLET = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*)$")
@@ -41,10 +41,6 @@ def to_speech(text: str, max_words: int = 40, max_list: int = 3) -> str:
     out = re.sub(r"\s+([,.!?;:])", r"\1", out)
     out = re.sub(r"\.{2,}(?!\.)", ".", out) if not out.endswith("...") else out
     return truncate_words(out, max_words)
-
-
-def first_sentences(text: str, n: int = 2) -> str:
-    return " ".join(sentences(strip_markdown(text))[:n])
 
 
 def short_option(option: str, words: int = 9) -> str:
