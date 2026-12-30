@@ -746,6 +746,34 @@ def backup(action: str = typer.Argument("list", help="create, restore, list or d
     out(res, True)
 
 
+@app.command("tools")
+def tools_export(
+    as_json: bool = typer.Option(False, "--json", help="Print the live MCP tool registry as JSON"),
+    write: Path = typer.Option(None, "--write", help="Write the generated manifest, for example tools.manifest.json"),
+    check: Path = typer.Option(None, "--check", help="Fail if a manifest differs from the live MCP tool registry"),
+):
+    """Export the live MCP tools from the server's tools/list response. Runs no tool."""
+    from .tool_export import export_tools, matches, render, write_manifest
+
+    if write and check:
+        raise typer.BadParameter("use either --write or --check")
+    data = export_tools()
+    if write:
+        write_manifest(write, data)
+        typer.echo(f"Wrote {data['count']} tools to {write}", err=True)
+    elif check:
+        if not matches(check, data):
+            typer.echo(f"{check} differs from the live MCP registry; run: skillab-router tools --write {check}", err=True)
+            raise typer.Exit(1)
+        typer.echo(f"{check} matches the live MCP registry ({data['count']} tools)")
+    elif as_json:
+        typer.echo(render(data), nl=False)
+    else:
+        for t in data["tools"]:
+            typer.echo(f"{t['name']}: {t['description']}")
+        typer.echo(f"{data['count']} tools")
+
+
 @app.command()
 def version():
     typer.echo(__version__)

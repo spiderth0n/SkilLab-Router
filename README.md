@@ -398,6 +398,11 @@ Claude Desktop (`claude_desktop_config.json`):
 { "mcpServers": { "skillab-router": { "command": "skillab-router-mcp", "env": { "SKILLAB_ROUTER_PROVIDER": "fake" } } } }
 ~~~
 
+The live MCP `tools/list` response is the authoritative list of tools. Export it with `skillab-router tools --json` or, in Python,
+`from skillab_router.tool_export import export_tools`. [tools.manifest.json](tools.manifest.json) is a generated snapshot, including
+HTTP and CLI parity. After changing a tool, run `skillab-router tools --write tools.manifest.json`; tests fail if the snapshot differs.
+SkilLab-SKILLS generates a pointer index from this file.
+
 ## Desktop and mobile
 
 - **PWA:** `skillab-router serve`, then open http://127.0.0.1:8788/. It's an installable app that works from 360 px phones to
