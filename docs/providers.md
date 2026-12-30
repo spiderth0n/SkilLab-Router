@@ -120,4 +120,4 @@ mistral = "my_package.mistral:MistralProvider"
 - **Live tests:** `tests/integration/test_live_providers.py`, marked `integration` plus `openai`, `anthropic`, `ollama` or
   `cloudflare`. They're excluded by default (`addopts = -m 'not integration'`) and each one skips itself unless its credentials,
   or a running Ollama, are present. Run them with `pytest -m integration` or `make integration`, or from the manual
-  **Live providers (opt-in)** workflow, which uses repository secrets if they're set and isn't a required check.
+  **Live providers (opt-in)** workflow, which runs only the keyless Ollama tests without secrets and isn't a required check.
