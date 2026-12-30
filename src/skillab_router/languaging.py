@@ -19,7 +19,8 @@ def engine() -> Any | None:
         from skillab_lingo import interview
     except ImportError:
         return None
-    hallucination_fix.NATIVE = interview.denies     # "no" and "my brother" in other languages
+    if hasattr(hallucination_fix, "NATIVE"):
+        hallucination_fix.NATIVE = interview.denies     # "no" and "my brother" in other languages
     return skillab_lingo
 
 
