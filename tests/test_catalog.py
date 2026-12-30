@@ -5,10 +5,15 @@ import pytest
 from skillab_router.catalog import Catalog, CatalogError, Skill, load_catalog
 
 
-def test_bundled_snapshot_has_all_tiers(catalog):
+def test_bundled_snapshot_has_all_tiers(catalog, bundled_snapshot):
     c = catalog.counts()
-    assert c["total"] == 1381
-    assert c["by_tier"] == {"handy": 575, "coding": 547, "architecture": 230, "sentinel": 29}
+    expected = bundled_snapshot["skills"]
+    ids = [s.id for s in catalog.skills]
+    assert len(ids) == len(set(ids)) and ids == [s["id"] for s in expected]
+    assert c["total"] == len(expected) == bundled_snapshot["counts"]["total"]
+    assert c["by_tier"] == {t: sum(s["tier"] == t for s in expected) for t in ("handy", "coding", "architecture", "sentinel")}
+    assert c["by_tier"] == bundled_snapshot["counts"]["by_tier"]
+    assert all(c["by_tier"].values())
     assert catalog.meta["source_commit"]
 
 
@@ -61,9 +66,19 @@ def test_from_mcp(fake_mcp_command):
     assert "from mcp" in c.skill_md(c.get("python-debugger"))
 
 
-def test_load_catalog_specs(skills_repo, monkeypatch):
+def test_load_catalog_specs(skills_repo, monkeypatch, bundled_snapshot):
     monkeypatch.delenv("SKILLAB_SKILLS_PATH", raising=False)
-    assert load_catalog("bundled").counts()["total"] == 1381
+    from pathlib import Path
+
+    from skillab_router.catalog import discover_skills_path
+
+    path = discover_skills_path()
+    if path and (Path(path) / "skills.manifest.json").is_file():
+        data = json.loads((Path(path) / "skills.manifest.json").read_text(encoding="utf-8"))
+    else:
+        data = bundled_snapshot
+    expected = len(data["skills"])
+    assert load_catalog("bundled").counts()["total"] == expected
     assert len(load_catalog(str(skills_repo)).skills) == 3
     assert len(load_catalog("bundled", skills_path=str(skills_repo)).skills) == 3
     with pytest.raises(CatalogError):

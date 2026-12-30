@@ -1,7 +1,7 @@
 # SkilLab-Router
 
 I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
-assistant), works out what the user wants, picks the right skill from the 1,381 in
+assistant), works out what the user wants, picks the right skill from the 1,384 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
 Sentinel healers, and answers with a speech-ready line plus suggested next options.
 
@@ -32,6 +32,8 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Ved](#ved)
 - [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V1)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
+- [MalSkill: pre-execution check and quarantine](#malskill-pre-execution-check-and-quarantine)
+- [Local audit log (audit-log Sentinel)](#local-audit-log-audit-log-sentinel)
 - [Providers](#providers)
 - [Catalog sources](#catalog-sources)
 - [CLI](#cli)
@@ -47,6 +49,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Design references and credits](#design-references-and-credits)
 - [P-Delay (Professional Delay)](#p-delay-professional-delay)
 - [Skimmer](#skimmer)
+- [Combining Skimmer and P-Delay](#combining-skimmer-and-p-delay)
 - [Hallucination Guard](#hallucination-guard)
 - [Hallucination Fix](#hallucination-fix)
 - [Rate-limit Guardian](#rate-limit-guardian)
@@ -56,6 +59,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Balance](#balance)
 - [Polyglot](#polyglot)
 - [Language Engine](#language-engine)
+- [Encrypted backup and restore](#encrypted-backup-and-restore)
 - [Licence](#licence)
 
 ## Quick start
@@ -191,7 +195,7 @@ transports) from a local clone. A full voice session through a running Ved has n
 ## Sentinel: failure recovery
 
 I made the router check the result after each execution for the four failure classes that the
-[Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/main/docs/sentinel.md) heals:
+[Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/SkilLab-SKILLS-V1/docs/sentinel.md) heals:
 
 | Class | Detected when | Runtime repair | Healer |
 |---|---|---|---|
@@ -320,7 +324,7 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 
 | `--catalog` / `SKILLAB_ROUTER_CATALOG` | Source |
 |---|---|
-| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 80 KB). I bundled it so routing works offline. Rebuild it with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
+| `bundled` (default) | A compact snapshot of skills.manifest.json shipped in the package (about 270 KB). I bundled it so routing works offline. If the router finds a local SkilLab-SKILLS checkout (from `SKILLAB_SKILLS_PATH` or a sibling `skills/` folder), it uses that checkout's manifest instead. Rebuild the snapshot with `python tools/build_snapshot.py ../SkilLab-SKILLS` |
 | `/path/to/SkilLab-SKILLS` | A checkout: skills.manifest.json, or the per-tier `skills/<tier>/index.json` files if the manifest is missing |
 | `/path/to/skills.manifest.json` | One manifest file |
 | `https://.../skills.manifest.json` | A remote manifest |
@@ -397,6 +401,11 @@ Claude Desktop (`claude_desktop_config.json`):
 ~~~json
 { "mcpServers": { "skillab-router": { "command": "skillab-router-mcp", "env": { "SKILLAB_ROUTER_PROVIDER": "fake" } } } }
 ~~~
+
+The live MCP `tools/list` response is the authoritative list of tools. Export it with `skillab-router tools --json` or, in Python,
+`from skillab_router.tool_export import export_tools`. [tools.manifest.json](tools.manifest.json) is a generated snapshot, including
+HTTP and CLI parity. After changing a tool, run `skillab-router tools --write tools.manifest.json`; tests fail if the snapshot differs.
+SkilLab-SKILLS generates a pointer index from this file.
 
 ## Desktop and mobile
 
@@ -702,7 +711,7 @@ Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`,
 
 The Language Engine keeps a request in the user's own language from start to finish, where Polyglot turns it into English and back. The router only has a hook for it (`src/skillab_router/languaging.py`). The engine is in [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/tree/SkilLab-Lingo-V1), so install that first. Off by default.
 
-It handles Hindi, Hinglish, Spanish, Tamil, Bengali and Arabic. Any other language, or a router without Lingo, falls back to Polyglot.
+It handles Hindi, Spanish, Tamil and Arabic (Tamil goes through Skimmer and P-Delay by default). Bengali and Hinglish are recognized but not supported yet, so Polyglot handles them, with a note. Any other language, or a router without Lingo, falls back to Polyglot.
 
 | Setting | How |
 | --- | --- |

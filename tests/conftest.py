@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import gzip
 import json
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -86,6 +88,25 @@ def isolated_settings(tmp_path, monkeypatch, request):
     monkeypatch.setenv("SKILLAB_ROUTER_ENV_FILE", str(tmp_path / "no.env"))
     monkeypatch.setenv("SKILLAB_AUDIT_LOG_DIR", str(tmp_path / "audit"))  # local audit log stays in the test folder
     yield
+
+
+@pytest.fixture(scope="session")
+def bundled_snapshot() -> dict:
+    """The bundled snapshot as raw data, independent of the Catalog loader."""
+    return json.loads(gzip.decompress((ROOT / "src/skillab_router/data/catalog.json.gz").read_bytes()))
+
+
+@pytest.fixture()
+def default_catalog_total(bundled_snapshot) -> int:
+    """Total of the catalog the default loader uses: a local SKILLS checkout if there is one, else the bundled snapshot."""
+    from skillab_router.catalog import discover_skills_path
+
+    path = os.environ.get("SKILLAB_SKILLS_PATH") or discover_skills_path()
+    if path and (Path(path) / "skills.manifest.json").is_file():
+        data = json.loads((Path(path) / "skills.manifest.json").read_text(encoding="utf-8"))
+    else:
+        data = bundled_snapshot
+    return len(data["skills"])
 
 
 @pytest.fixture(scope="session")

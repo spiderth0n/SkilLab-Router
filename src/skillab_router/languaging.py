@@ -19,8 +19,7 @@ def engine() -> Any | None:
         from skillab_lingo import interview
     except ImportError:
         return None
-    if hasattr(hallucination_fix, "NATIVE"):
-        hallucination_fix.NATIVE = interview.denies     # "no" and "my brother" in other languages
+    hallucination_fix.NATIVE = interview.denies     # "no" and "my brother" in other languages
     return skillab_lingo
 
 
@@ -67,15 +66,27 @@ def begin(router: Any, request: str, session_id: str | None, on: bool | None, op
     if memo.get("code") and (code is None or prep["language"]["method"] == "default"):
         return ours     # "2" or a short word: stay in the conversation's language
     if not prep["ok"]:
-        return {**out, "polyglot": fallback}
+        # a language Lingo recognizes but does not support yet (Bengali, Hinglish): Polyglot handles it, and the reply says so
+        note = {"unsupported": prep["note"]} if prep.get("unsupported") else None
+        return {**out, "polyglot": fallback, "state": note}
     if code in (None, "en"):
         return out
     state.update(code=code, query=lingo.search_words(prep), prep=prep)
     return {**ours, "request": prep["trimmed"]}
 
 
+CHAIN_BY_DEFAULT = ("ta",)      # Tamil passed the Quality Gate chained and not alone, so Tamil goes through Skimmer and P-Delay unless told not to
+
+
+def default_chain(lang: dict[str, Any] | None, chain: bool | None) -> bool | None:
+    """Tamil takes the chain path (Language Engine, then Skimmer, then P-Delay) as its main path."""
+    if chain is None and lang and lang.get("code") in CHAIN_BY_DEFAULT:
+        return True
+    return chain
+
+
 def for_graph(state: dict[str, Any] | None) -> dict[str, Any] | None:
-    return {"code": state["code"], "query": state["query"]} if state else None
+    return {"code": state["code"], "query": state["query"]} if state and "code" in state else None
 
 
 def pack(lang: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -96,6 +107,10 @@ def answer_note(lang: dict[str, Any] | None) -> str:
 def finish(router: Any, res: Any, state: dict[str, Any] | None) -> None:
     """Add what the engine did. Text the skill did not write (router messages, a skill's fixed options) is still English: Polyglot translates only that."""
     sess = router.sessions.get(res.session_id)
+    if state is not None and set(state) == {"unsupported"}:
+        res.display = state["unsupported"] + "\n\n" + res.display
+        res.language_engine = {"supported": False, "note": state["unsupported"], "fallback": "polyglot"}
+        return
     if state is None:
         if "language_engine" in sess.prefs:
             del sess.prefs["language_engine"]

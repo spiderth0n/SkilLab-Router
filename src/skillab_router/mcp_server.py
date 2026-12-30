@@ -249,7 +249,7 @@ class Server:
             from .styletwin_delay import with_delay_field
 
             prof = with_delay_field(a["profile"]) if isinstance(a.get("profile"), dict) else None
-            return {**pdelay.resolve(a.get("tier", "handy"), a.get("skill"), a.get("request_ms"), a.get("skill_ms"), prof, enabled=False if pdelay.switched_off() else True),
+            return {**pdelay.resolve(a.get("tier", "handy"), a.get("skill"), a.get("request_ms"), a.get("skill_ms"), prof, enabled=not pdelay.switched_off()),
                     "next_options": ["route_request with delay_ms to apply a per-request delay", "SKILLAB_PDELAY=off turns P-Delay off"]}
         if name == "router_info":
             return r.info()
