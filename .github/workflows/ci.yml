@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, SkilLab-Router-V1]
+    branches: [main, SkilLab-Router-V1, SkilLab-Router-V2]
   pull_request:
   workflow_dispatch:
 
