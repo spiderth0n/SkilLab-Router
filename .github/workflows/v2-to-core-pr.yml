@@ -1,0 +1,78 @@
+name: Promote SkilLab-Router-V2 to main (PR only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview ahead commits without opening or updating a PR"
+        required: false
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+  push:
+    branches: [SkilLab-Router-V2]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: promote-SkilLab-Router-V2-to-main
+  cancel-in-progress: true
+
+jobs:
+  promote-pr:
+    name: Open or refresh SkilLab-Router-V2 -> main PR
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check if SkilLab-Router-V2 is ahead of main
+        id: ahead
+        run: |
+          git fetch origin main --depth=50 || git fetch origin main
+          COUNT=$(git rev-list --count origin/main..HEAD)
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+          echo "SkilLab-Router-V2 is $COUNT commit(s) ahead of main." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Nothing to promote
+        if: steps.ahead.outputs.count == '0'
+        run: echo "No commits ahead of main; skipping PR." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Open or refresh PR (never auto-merges)
+        if: steps.ahead.outputs.count != '0'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: |
+          TITLE="Promote SkilLab-Router-V2 to main"
+          COMMITS=$(git log --oneline origin/main..HEAD | head -n 30)
+          BODY=$(cat <<'EOF'
+          Automated V2 -> core promotion PR for **SkilLab-Router** (`SkilLab-Router-V2` -> `main`).
+
+          - Uses only GitHub's built-in `GITHUB_TOKEN`.
+          - **PR only — never auto-merges.** All required checks on `main` still apply.
+
+          ### Commits ahead of `main`
+          EOF
+          )
+          BODY="${BODY}
+          ```
+          ${COMMITS}
+          ```"
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run enabled. Would open/refresh PR: $TITLE" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          EXISTING=$(gh pr list --base main --head "SkilLab-Router-V2" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING" ]; then
+            gh pr edit "$EXISTING" --title "$TITLE" --body "$BODY"
+            echo "Refreshed existing PR #$EXISTING (no auto-merge)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            URL=$(gh pr create --base main --head "SkilLab-Router-V2" --title "$TITLE" --body "$BODY")
+            echo "Opened promotion PR: $URL (no auto-merge)." >> "$GITHUB_STEP_SUMMARY"
+          fi

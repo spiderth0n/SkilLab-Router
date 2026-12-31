@@ -66,7 +66,12 @@ def begin(router: Any, request: str, session_id: str | None, on: bool | None, op
     if memo.get("code") and (code is None or prep["language"]["method"] == "default"):
         return ours     # "2" or a short word: stay in the conversation's language
     if not prep["ok"]:
-        # a language Lingo recognizes but does not support yet (Bengali, Hinglish): Polyglot handles it, and the reply says so
+        # Record unsupported language safely (MalSkill + PII-scrubbed + 200-char cap) for Lingo's auto pack builder.
+        if hasattr(lingo, "record_encounter"):
+            try:
+                lingo.record_encounter(request)
+            except Exception:  # noqa: BLE001 - encounter tracking never blocks routing
+                pass
         note = {"unsupported": prep["note"]} if prep.get("unsupported") else None
         return {**out, "polyglot": fallback, "state": note}
     if code in (None, "en"):
@@ -133,3 +138,11 @@ def finish(router: Any, res: Any, state: dict[str, Any] | None) -> None:
     }
     sess.prefs["language_engine"] = {"code": code, "options": options, "opts": state["opts"] if res.status == "needs_input" else None}
     router.sessions.save(sess)
+
+
+def pack_status(lang: str | None = None) -> dict[str, Any]:
+    """Inspect Lingo's auto language-pack builder status from Router or Ved."""
+    lingo = engine()
+    if lingo is None or not hasattr(lingo, "pack_status"):
+        return {"available": False, "note": "SkilLab-Lingo pack builder is not installed"}
+    return {"available": True, **lingo.pack_status(lang)}
