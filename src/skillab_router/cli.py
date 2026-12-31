@@ -587,9 +587,12 @@ def providers_show(name: str):
 
 @providers_app.command("set")
 def providers_set(name: str, setting: str, value: str = typer.Option(None, "--value", help="Omit to be prompted (hidden for secrets)"),
-                  use_keyring: bool = typer.Option(False, "--keyring", help="Store secrets in the OS keyring"),
+                  persist: bool = typer.Option(False, "--persist", help="Opt in to saving this setting on disk in your user config file"),
+                  use_keyring: bool = typer.Option(False, "--keyring", help="Opt in to storing secrets in the OS keyring"),
                   default: bool = typer.Option(False, "--default", help="Also make this provider the default")):
-    """Store a provider setting locally (user config file, or the OS keyring). Never in the repository."""
+    """Set a provider setting for this session by default (nothing written to disk unless --persist or --keyring is passed)."""
+    import sys
+
     from .providers import CredentialStore, get_provider_class, mask
 
     cls = get_provider_class(name)
@@ -599,11 +602,23 @@ def providers_set(name: str, setting: str, value: str = typer.Option(None, "--va
     if value is None:
         value = typer.prompt(f"{cls.name}.{setting}", hide_input=s.secret)
     store = CredentialStore()
-    where = store.set(cls.name, setting, value, secret=s.secret, prefer_keyring=use_keyring)
+    where = store.set(cls.name, setting, value, secret=s.secret, prefer_keyring=use_keyring, persist=persist)
     if default:
-        store.set_default(cls.name)
-    typer.echo(f"Saved {cls.name}.{setting} = {mask(value) if s.secret else value} to {where}")
-    next_opts([f"skillab-router providers test {cls.name}", "skillab-router providers list"])
+        store.set_default(cls.name, persist=persist or use_keyring)
+    shown = mask(value) if s.secret else value
+    if where == "session":
+        typer.echo(f"Set {cls.name}.{setting} = {shown} for this session only (nothing written to disk).")
+        if s.env:
+            var = s.env[0]
+            if sys.platform == "win32":
+                typer.echo(f"To keep it in your current terminal session: PowerShell: $env:{var}=\"<value>\" | cmd: set {var}=<value>")
+            else:
+                typer.echo(f"To keep it in your current terminal session: export {var}=\"<value>\"")
+        typer.echo(f"To save it on this machine instead, re-run with --persist ({store.path}) or --keyring.")
+    else:
+        typer.echo(f"Saved {cls.name}.{setting} = {shown} to {where}")
+    next_opts([f"skillab-router providers test {cls.name}", "skillab-router providers list",
+               f"skillab-router providers set {cls.name} {setting} --persist"])
 
 
 @providers_app.command("remove")

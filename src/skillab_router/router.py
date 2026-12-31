@@ -850,6 +850,9 @@ class Router:
 
         if balance_note(s.get("balance")):
             notes.append(balance_note(s["balance"]))
+        fb_warn = getattr(self.provider, "fallback_warning", None)
+        if fb_warn and fb_warn not in notes:
+            notes.append(fb_warn)
         output = output or {}
         opts: list[str] = []
         for o in list(output.get("next_options") or []) + (skill.next_options if skill else []):
@@ -862,6 +865,9 @@ class Router:
             opts.insert(0, f"Try the {cands[0]['name']} skill.")
         if status == "degraded" and s.get("heals"):
             opts.insert(0, f"Ask {s['heals'][-1]['healer']['name']} to propose a fix for this skill.")
+        fb_opts = list(getattr(self.provider, "fallback_next_options", None) or [])
+        if fb_opts and fb_opts[0] not in opts:
+            opts = (opts[:3] + [fb_opts[0]]) if opts else fb_opts[:3]
         opts = opts[:4] or EXAMPLES
         summary = output.get("summary") or ""
         speech = to_speech(summary or output.get("response", ""), self.config.speech_max_words)

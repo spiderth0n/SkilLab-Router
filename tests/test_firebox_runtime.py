@@ -147,3 +147,15 @@ def test_real_skillab_firebox_with_fake_pyro_backend():
     assert res.status in ("ok", "healed")
     assert res.sandbox["runtime"] == "firebox" and res.sandbox["destroyed"] is True
     assert res.sandbox["malskill"]["scanner"] == "firebox-stub" and fake.live == {}
+
+
+def test_firebox_lockdown_refusal_fails_closed(use_firebox):
+    """When Firebox refuses to boot due to missing egress lockdown, Router fails closed (never falls back unsandboxed)."""
+    class LockdownDeniedFirebox:
+        def complete(self, provider, messages, max_tokens=1200, json_mode=False):
+            raise FbError("egress lockdown is not active on this host: cannot read the host firewall")
+
+    use_firebox(LockdownDeniedFirebox())
+    res = make_router().route("Create an incident postmortem", clarify=False, runtime="firebox")
+    assert res.status == "degraded"
+    assert res.sandbox is None

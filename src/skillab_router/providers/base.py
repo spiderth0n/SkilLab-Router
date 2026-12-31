@@ -77,6 +77,9 @@ class ModelProvider(ABC):
             hint = "; ".join(f"{m}: set {' or '.join(self._setting(m).env) or m} or run 'skillab-router providers set {self.name} {m}'" for m in missing)
             raise ProviderError(f"{self.name} is missing {', '.join(missing)} ({hint})")
         self._transport = transport
+        self.selection_source: str | None = None
+        self.fallback_warning: str | None = None
+        self.fallback_next_options: list[str] = []
 
     # ------------------------------------------------------------------ the interface
 
@@ -99,8 +102,14 @@ class ModelProvider(ABC):
         return self.capabilities.offline
 
     def describe(self) -> dict[str, Any]:
-        return {"name": self.name, "model": self.model, "offline": self.capabilities.offline,
-                "capabilities": self.capabilities.to_dict()}
+        info: dict[str, Any] = {"name": self.name, "model": self.model, "offline": self.capabilities.offline,
+                                "capabilities": self.capabilities.to_dict()}
+        if self.selection_source:
+            info["selection_source"] = self.selection_source
+        if self.fallback_warning:
+            info["warning"] = self.fallback_warning
+            info["next_options"] = list(self.fallback_next_options)
+        return info
 
     def secrets(self) -> list[str]:
         return [str(self.config[s.name]) for s in self.settings if s.secret and self.config.get(s.name)]

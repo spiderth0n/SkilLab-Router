@@ -22,6 +22,8 @@ from typing import Any
 from .secrets import mask
 
 KEYRING_SERVICE = "skillab-router"
+_SESSION_VALUES: dict[tuple[str, str], str] = {}
+_SESSION_DEFAULT: str | None = None
 
 
 def config_path() -> Path:
@@ -64,6 +66,12 @@ def _keyring():
 
 
 class CredentialStore:
+    @classmethod
+    def clear_session(cls) -> None:
+        global _SESSION_DEFAULT
+        _SESSION_VALUES.clear()
+        _SESSION_DEFAULT = None
+
     def __init__(self, path: str | Path | None = None, env: dict[str, str] | None = None, dotenv: str | Path | None = None,
                  use_keyring: bool = True):
         self.path = Path(path) if path else config_path()
@@ -103,6 +111,8 @@ class CredentialStore:
         for var in setting.env:
             if self.env.get(var):
                 return self.env[var], f"env:{var}"
+        if (provider, setting.name) in _SESSION_VALUES:
+            return _SESSION_VALUES[(provider, setting.name)], "session"
         for var in setting.env:
             if self.dotenv.get(var):
                 return self.dotenv[var], f".env:{var}"
@@ -130,7 +140,7 @@ class CredentialStore:
         return out
 
     def default_provider(self) -> str | None:
-        return self.env.get("SKILLAB_ROUTER_PROVIDER") or self.dotenv.get("SKILLAB_ROUTER_PROVIDER") or \
+        return self.env.get("SKILLAB_ROUTER_PROVIDER") or _SESSION_DEFAULT or self.dotenv.get("SKILLAB_ROUTER_PROVIDER") or \
             (self.load_file().get("default") or {}).get("provider")
 
     def describe(self, provider_cls: Any) -> list[dict[str, Any]]:
@@ -143,24 +153,40 @@ class CredentialStore:
 
     # ------------------------------------------------------------------ changes
 
-    def set(self, provider: str, setting: str, value: str, secret: bool = False, prefer_keyring: bool = False) -> str:
+    def set(self, provider: str, setting: str, value: str, secret: bool = False, prefer_keyring: bool = False,
+            persist: bool = False) -> str:
         if secret and prefer_keyring:
             if self.keyring is None:
                 raise RuntimeError("keyring is not installed (pip install \"skillab-router[keyring]\")")
             self.keyring.set_password(KEYRING_SERVICE, f"{provider}.{setting}", value)
             return "keyring"
+        if not persist:
+            _SESSION_VALUES[(provider, setting)] = value
+            return "session"
         data = self.load_file()
         data.setdefault("providers", {}).setdefault(provider, {})[setting] = value
         self._write_file(data)
         return str(self.path)
 
-    def set_default(self, provider_spec: str) -> None:
+    def set_default(self, provider_spec: str, persist: bool = False) -> str:
+        global _SESSION_DEFAULT
+        if not persist:
+            _SESSION_DEFAULT = provider_spec
+            return "session"
         data = self.load_file()
         data.setdefault("default", {})["provider"] = provider_spec
         self._write_file(data)
+        return str(self.path)
 
     def remove(self, provider: str, setting: str | None = None) -> list[str]:
         removed = []
+        if setting:
+            if _SESSION_VALUES.pop((provider, setting), None) is not None:
+                removed.append(f"session:{setting}")
+        else:
+            for k in [key for key in list(_SESSION_VALUES) if key[0] == provider]:
+                _SESSION_VALUES.pop(k, None)
+                removed.append(f"session:{k[1]}")
         data = self.load_file()
         table = (data.get("providers") or {}).get(provider)
         if table:

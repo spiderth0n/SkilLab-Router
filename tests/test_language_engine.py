@@ -15,7 +15,7 @@ HI_TRIMMED = "मेरे ग्राहक के लिए इनवॉइ�
 ASKS = {"hi": HI, "ta": "வணக்கம், இந்தக் கூட்டத்தின் சுருக்கம் எழுது. நன்றி!", "bn": "নমস্কার, এই বৈঠকের সারাংশ লেখো। ধন্যবাদ!", "es": "Hola, resume esta reunión. ¡Gracias!",
         "ar": "مرحبا، اكتب ملخص هذا الاجتماع. شكرا!", "hi-Latn": "Hi, is meeting ka saransh likho please. Thanks!"}
 lingo = pytest.importorskip("skillab_lingo")
-UNSUPPORTED = ("bn", "hi-Latn")      # recognized, but routed by Polyglot until they pass the Quality Gate
+UNSUPPORTED = ("hi-Latn",)           # recognized, but routed by Polyglot until it passes the Quality Gate
 
 
 @pytest.fixture(autouse=True)

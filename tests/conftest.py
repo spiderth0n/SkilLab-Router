@@ -87,7 +87,12 @@ def isolated_settings(tmp_path, monkeypatch, request):
     monkeypatch.setenv("SKILLAB_ROUTER_CONFIG", str(tmp_path / "user-config" / "config.toml"))
     monkeypatch.setenv("SKILLAB_ROUTER_ENV_FILE", str(tmp_path / "no.env"))
     monkeypatch.setenv("SKILLAB_AUDIT_LOG_DIR", str(tmp_path / "audit"))  # local audit log stays in the test folder
+    monkeypatch.setenv("SKILLAB_ROUTER_PROVIDER", "fake")
+    from skillab_router.providers import CredentialStore
+
+    CredentialStore.clear_session()
     yield
+    CredentialStore.clear_session()
 
 
 @pytest.fixture(scope="session")

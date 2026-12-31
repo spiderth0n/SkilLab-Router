@@ -30,7 +30,7 @@ def test_lookup_order_env_dotenv_file(tmp_path):
     dot = tmp_path / ".env"
     dot.write_text('# comment\nexport ANTHROPIC_API_KEY="from-dotenv-123456"\n', encoding="utf-8")
     store = CredentialStore(path=tmp_path / "c.toml", env={}, dotenv=dot, use_keyring=False)
-    store.set("anthropic", "api_key", "from-file-123456", secret=True)
+    store.set("anthropic", "api_key", "from-file-123456", secret=True, persist=True)
     assert store.lookup("anthropic", cls.settings[0]) == ("from-dotenv-123456", ".env:ANTHROPIC_API_KEY")
     store.env["ANTHROPIC_API_KEY"] = "from-env-123456"
     assert store.lookup("anthropic", cls.settings[0])[1] == "env:ANTHROPIC_API_KEY"
@@ -41,9 +41,9 @@ def test_lookup_order_env_dotenv_file(tmp_path):
 
 def test_config_file_round_trip_and_permissions(tmp_path):
     store = CredentialStore(path=tmp_path / "sub" / "c.toml", env={}, use_keyring=False)
-    store.set("cloudflare", "account_id", "acc", secret=False)
-    store.set("cloudflare", "api_token", 'tok"en\\x-123456', secret=True)
-    store.set_default("cloudflare:@cf/meta/llama-3.1-8b-instruct")
+    store.set("cloudflare", "account_id", "acc", secret=False, persist=True)
+    store.set("cloudflare", "api_token", 'tok"en\\x-123456', secret=True, persist=True)
+    store.set_default("cloudflare:@cf/meta/llama-3.1-8b-instruct", persist=True)
     data = store.load_file()
     assert data["providers"]["cloudflare"]["api_token"] == 'tok"en\\x-123456'
     assert store.default_provider() == "cloudflare:@cf/meta/llama-3.1-8b-instruct"
@@ -100,6 +100,10 @@ def test_cli_set_list_show_test_remove():
     assert runner.invoke(cli.app, ["providers", "test", "fake", "--stream"]).exit_code == 0
     bad = runner.invoke(cli.app, ["providers", "test", "anthropic"], env={"ANTHROPIC_BASE_URL": "http://127.0.0.1:9"})
     assert bad.exit_code == 1 and KEY not in bad.output and "FAIL" in bad.output
+    assert "session:api_key" in runner.invoke(cli.app, ["providers", "remove", "anthropic"]).output
+    # Explicit --persist writes to config file on disk
+    persisted = runner.invoke(cli.app, ["providers", "set", "anthropic", "api_key", "--value", KEY, "--persist"])
+    assert persisted.exit_code == 0 and "Saved anthropic.api_key" in persisted.output and KEY not in persisted.output
     assert "config:api_key" in runner.invoke(cli.app, ["providers", "remove", "anthropic"]).output
     assert runner.invoke(cli.app, ["providers", "set", "anthropic", "nope", "--value", "x"]).exit_code != 0
 
@@ -120,3 +124,12 @@ def test_secret_scan_catches_a_key(tmp_path):
     bad.write_text('OPENAI_API_KEY = "sk-' + "a1B2" * 10 + '"\n', encoding="utf-8")
     p = subprocess.run([sys.executable, str(root / "tools" / "secret_scan.py"), str(tmp_path)], capture_output=True, text=True)
     assert p.returncode == 1 and "leak.py" in p.stdout and "a1B2a1B2a1B2" not in p.stdout
+
+
+def test_session_only_default_does_not_write_disk(tmp_path):
+    cfg = tmp_path / "c.toml"
+    store = CredentialStore(path=cfg, env={}, use_keyring=False)
+    where = store.set("openai", "api_key", KEY, secret=True)
+    assert where == "session" and not cfg.exists()
+    assert store.lookup("openai", get_provider_class("openai").settings[0]) == (KEY, "session")
+    assert store.remove("openai") == ["session:api_key"]
