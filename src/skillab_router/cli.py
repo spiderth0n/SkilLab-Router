@@ -789,6 +789,196 @@ def tools_export(
         typer.echo(f"{data['count']} tools")
 
 
+
+discovery_app = typer.Typer(add_completion=False, no_args_is_help=True, help="SkilLab V2 Discovery Package: identify -> virtualize -> absorb -> implement.")
+app.add_typer(discovery_app, name="discovery")
+
+
+def _emit_discovery(res: dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        out(res, True)
+    else:
+        typer.echo(res.get("summary", json.dumps(res, ensure_ascii=False)))
+        if res.get("next_options"):
+            next_opts(list(res["next_options"]))
+
+
+@discovery_app.command("start")
+def discovery_start(
+    user_id: str = typer.Option(..., "--user-id", help="Pseudonymous user identifier"),
+    days: int = typer.Option(7, "--days", help="Study period in days (7 or 14)"),
+    consent: bool = typer.Option(False, "--consent", help="Explicit opt-in consent"),
+    ack_privacy: bool = typer.Option(False, "--ack-privacy", help="Acknowledge local privacy notice"),
+    storage_dir: Path = typer.Option(None, "--storage-dir", help="Local storage folder"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Start a consent-first 7- or 14-day discovery study."""
+    from . import discovery as disc
+
+    res = disc.start_study(user_id, period_days=days, consent_granted=consent, privacy_notice_ack=ack_privacy, storage_dir=storage_dir)
+    _emit_discovery(res, as_json)
+
+
+@discovery_app.command("intake")
+def discovery_intake(
+    study_id: str = typer.Option(..., "--study-id"),
+    question_id: str = typer.Option(None, "--question-id", help="Question ID to answer; omit to get next question"),
+    answer: str = typer.Option(None, "--answer", help="Answer text (scrubbed locally before storage)"),
+    storage_dir: Path = typer.Option(None, "--storage-dir"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Run Ved conversational discovery intake."""
+    from . import discovery as disc
+
+    if question_id and answer:
+        res = disc.record_intake_answer(study_id, question_id, answer, storage_dir=storage_dir)
+    else:
+        res = disc.intake_next_question(study_id, storage_dir=storage_dir)
+    _emit_discovery(res, as_json)
+
+
+@discovery_app.command("record")
+def discovery_record(
+    study_id: str = typer.Option(..., "--study-id"),
+    summary: str = typer.Option(..., "--summary", help="Short prompt summary (PII scrubbed before saving)"),
+    area: str = typer.Option("general", "--area"),
+    language: str = typer.Option("en", "--language"),
+    chained_steps: int = typer.Option(1, "--chained-steps"),
+    used_tools: bool = typer.Option(False, "--used-tools"),
+    used_sandbox: bool = typer.Option(False, "--used-sandbox"),
+    storage_dir: Path = typer.Option(None, "--storage-dir"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Record one minimal, PII-scrubbed AI usage event."""
+    from . import discovery as disc
+
+    res = disc.record_event(
+        study_id,
+        prompt_summary=summary,
+        capability_area=area,
+        language=language,
+        chained_steps=chained_steps,
+        used_tools=used_tools,
+        used_sandbox=used_sandbox,
+        storage_dir=storage_dir,
+    )
+    _emit_discovery(res, as_json)
+
+
+@discovery_app.command("profile")
+def discovery_profile(
+    study_id: str = typer.Option(..., "--study-id"),
+    storage_dir: Path = typer.Option(None, "--storage-dir"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Build a UsageProfile from a local discovery study."""
+    from . import discovery as disc
+
+    _emit_discovery(disc.build_usage_profile(study_id, storage_dir=storage_dir), as_json)
+
+
+@discovery_app.command("pause")
+def discovery_pause(study_id: str = typer.Option(..., "--study-id"), storage_dir: Path = typer.Option(None, "--storage-dir"), as_json: bool = typer.Option(False, "--json")):
+    """Pause recording for a discovery study."""
+    from . import discovery as disc
+
+    _emit_discovery(disc.pause_study(study_id, storage_dir=storage_dir), as_json)
+
+
+@discovery_app.command("stop")
+def discovery_stop(study_id: str = typer.Option(..., "--study-id"), storage_dir: Path = typer.Option(None, "--storage-dir"), as_json: bool = typer.Option(False, "--json")):
+    """Stop a discovery study."""
+    from . import discovery as disc
+
+    _emit_discovery(disc.stop_study(study_id, storage_dir=storage_dir), as_json)
+
+
+@discovery_app.command("delete")
+def discovery_delete(study_id: str = typer.Option(..., "--study-id"), storage_dir: Path = typer.Option(None, "--storage-dir"), as_json: bool = typer.Option(False, "--json")):
+    """Permanently delete all local data for a discovery study."""
+    from . import discovery as disc
+
+    _emit_discovery(disc.delete_study(study_id, storage_dir=storage_dir), as_json)
+
+
+@discovery_app.command("score")
+def discovery_score(
+    study_id: str = typer.Option(..., "--study-id"),
+    goal: str = typer.Option(None, "--goal", help="Override target goal"),
+    storage_dir: Path = typer.Option(None, "--storage-dir"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Run DRAFT proficiency scoring and compute the gap to a complete skill combination."""
+    from . import discovery as disc
+
+    prof = disc.build_usage_profile(study_id, storage_dir=storage_dir)
+    res = disc.score_proficiency(prof, goal=goal, catalog=router().catalog)
+    _emit_discovery(res, as_json)
+
+
+@discovery_app.command("size-vms")
+def discovery_size_vms(
+    skills: str = typer.Option(..., "--skills", help="Comma-separated skill IDs"),
+    languages: str = typer.Option("en", "--languages", help="Comma-separated language codes"),
+    concurrency: int = typer.Option(1, "--concurrency"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Compute deterministic Firebox/Firecracker VM sizing for a skill combination."""
+    from . import discovery as disc
+
+    skill_list = [s.strip() for s in skills.split(",") if s.strip()]
+    lang_list = [l.strip() for l in languages.split(",") if l.strip()]
+    _emit_discovery(disc.size_vms(skill_list, languages=lang_list, concurrency=concurrency), as_json)
+
+
+@discovery_app.command("quote")
+def discovery_quote(
+    skills: str = typer.Option(..., "--skills", help="Comma-separated skill IDs"),
+    languages: str = typer.Option("en", "--languages"),
+    gap_score: int = typer.Option(50, "--gap-score"),
+    concurrency: int = typer.Option(1, "--concurrency"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Generate a paid quote (placeholder price table) for a complete skill combination."""
+    from . import discovery as disc
+
+    skill_list = [s.strip() for s in skills.split(",") if s.strip()]
+    lang_list = [l.strip() for l in languages.split(",") if l.strip()]
+    layout = disc.size_vms(skill_list, languages=lang_list, concurrency=concurrency)
+    _emit_discovery(disc.quote_combination(skills=skill_list, languages=lang_list, vm_layout=layout, gap_score=gap_score), as_json)
+
+
+@discovery_app.command("handover")
+def discovery_handover(
+    customer_id: str = typer.Option(..., "--customer-id"),
+    skills: str = typer.Option(..., "--skills"),
+    languages: str = typer.Option("en", "--languages"),
+    gap_score: int = typer.Option(50, "--gap-score"),
+    qg_chained: float = typer.Option(0.0, "--qg-chained"),
+    entitlement_file: Path = typer.Option(None, "--entitlement", help="Path to signed paid entitlement JSON"),
+    output_dir: Path = typer.Option(None, "--output-dir"),
+    as_json: bool = typer.Option(False, "--json"),
+):
+    """Build a delivery-machine handover bundle (gated by offline paid entitlement + QG=100)."""
+    from . import discovery as disc
+
+    skill_list = [s.strip() for s in skills.split(",") if s.strip()]
+    lang_list = [l.strip() for l in languages.split(",") if l.strip()]
+    layout = disc.size_vms(skill_list, languages=lang_list)
+    ent = json.loads(entitlement_file.read_text(encoding="utf-8")) if entitlement_file else None
+    res = disc.build_handover(
+        customer_id=customer_id,
+        skills=skill_list,
+        languages=lang_list,
+        vm_layout=layout,
+        gap_score=gap_score,
+        qg_chained_score=qg_chained,
+        entitlement=ent,
+        output_dir=output_dir,
+    )
+    _emit_discovery(res, as_json)
+
+
 @app.command()
 def version():
     typer.echo(__version__)

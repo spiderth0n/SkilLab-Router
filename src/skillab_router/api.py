@@ -177,6 +177,65 @@ class VedBody(BaseModel):
     context: str = ""
 
 
+
+class DiscoveryStudyBody(BaseModel):
+    action: str = Field(..., description="start, intake_next, intake_answer, record, profile, pause, resume, stop, or delete")
+    study_id: str | None = None
+    user_id: str | None = None
+    period_days: int = 7
+    consent_granted: bool = False
+    privacy_notice_ack: bool = False
+    names_to_scrub: list[str] | None = None
+    question_id: str | None = None
+    answer: str | None = None
+    prompt_summary: str | None = None
+    capability_area: str = "general"
+    language: str = "en"
+    workflow_type: str = "single_prompt"
+    chained_steps: int = 1
+    used_tools: bool = False
+    used_sandbox: bool = False
+    token_estimate: int = 0
+    timestamp: str | None = None
+    storage_dir: str | None = None
+
+
+class DiscoveryProficiencyBody(BaseModel):
+    usage_profile: dict[str, Any]
+    goal: str | None = None
+    max_skills: int = 8
+
+
+class DiscoveryVmSizingBody(BaseModel):
+    skills: list[Any]
+    languages: list[str] | None = None
+    sandbox_requirements: dict[str, str] | None = None
+    resource_hints: dict[str, dict[str, int]] | None = None
+    concurrency: int = 1
+
+
+class DiscoveryQuoteBody(BaseModel):
+    skills: list[str]
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    vm_layout: dict[str, Any]
+    gap_score: int = 50
+    price_table: dict[str, Any] | None = None
+
+
+class DiscoveryHandoverBody(BaseModel):
+    customer_id: str
+    skills: list[str]
+    languages: list[str] = Field(default_factory=lambda: ["en"])
+    vm_layout: dict[str, Any]
+    gap_score: int = 50
+    qg_chained_score: float = 0.0
+    qg_alone_scores: dict[str, float] | None = None
+    entitlement: dict[str, Any] | None = None
+    verification_key: str | None = None
+    output_dir: str | None = None
+    price_table: dict[str, Any] | None = None
+
+
 def create_app(router: Any = None, token: str | None = None) -> FastAPI:
     from .mcp_server import Server
     from .speech import to_speech
@@ -517,6 +576,112 @@ def create_app(router: Any = None, token: str | None = None) -> FastAPI:
         from . import pdelay
 
         return {**pdelay.load_config(), "config_path": str(pdelay.config_path())}
+
+
+    @app.post("/v1/discovery/study", tags=["discovery"], dependencies=[Depends(auth)])
+    def discovery_study(body: DiscoveryStudyBody):
+        """Discovery Stage 1 (Identify): consent-first study-period tracker and Ved conversational intake."""
+        from . import discovery as disc
+
+        act = body.action.strip().lower()
+        if act == "start":
+            return judged(
+                disc.start_study,
+                body.user_id or "",
+                period_days=body.period_days,
+                consent_granted=body.consent_granted,
+                privacy_notice_ack=body.privacy_notice_ack,
+                storage_dir=body.storage_dir,
+                names_to_scrub=body.names_to_scrub,
+                study_id=body.study_id,
+            )
+        if not body.study_id:
+            raise HTTPException(422, "study_id is required for this action")
+        if act == "intake_next":
+            return judged(disc.intake_next_question, body.study_id, storage_dir=body.storage_dir)
+        if act == "intake_answer":
+            return judged(disc.record_intake_answer, body.study_id, body.question_id or "", body.answer or "", storage_dir=body.storage_dir)
+        if act == "record":
+            return judged(
+                disc.record_event,
+                body.study_id,
+                prompt_summary=body.prompt_summary or "",
+                capability_area=body.capability_area,
+                language=body.language,
+                workflow_type=body.workflow_type,
+                chained_steps=body.chained_steps,
+                used_tools=body.used_tools,
+                used_sandbox=body.used_sandbox,
+                token_estimate=body.token_estimate,
+                timestamp=body.timestamp,
+                storage_dir=body.storage_dir,
+            )
+        if act == "profile":
+            return judged(disc.build_usage_profile, body.study_id, storage_dir=body.storage_dir)
+        if act == "pause":
+            return judged(disc.pause_study, body.study_id, storage_dir=body.storage_dir)
+        if act == "resume":
+            return judged(disc.resume_study, body.study_id, storage_dir=body.storage_dir)
+        if act == "stop":
+            return judged(disc.stop_study, body.study_id, storage_dir=body.storage_dir)
+        if act == "delete":
+            return judged(disc.delete_study, body.study_id, storage_dir=body.storage_dir)
+        raise HTTPException(422, f"unknown study action {body.action!r}")
+
+    @app.post("/v1/discovery/proficiency", tags=["discovery"], dependencies=[Depends(auth)])
+    def discovery_proficiency(body: DiscoveryProficiencyBody):
+        """Discovery Stage 2 (Absorb — DRAFT): score proficiency and compute gap to a complete skill combination."""
+        from . import discovery as disc
+
+        return judged(disc.score_proficiency, body.usage_profile, goal=body.goal, catalog=router.catalog, max_skills=body.max_skills)
+
+    @app.post("/v1/discovery/vm-sizing", tags=["discovery"], dependencies=[Depends(auth)])
+    def discovery_vm_sizing(body: DiscoveryVmSizingBody):
+        """Discovery Stage 3 (Virtualize): deterministic Firebox/Firecracker VM sizing per skill combination."""
+        from . import discovery as disc
+
+        return judged(
+            disc.size_vms,
+            body.skills,
+            languages=body.languages,
+            sandbox_requirements=body.sandbox_requirements,
+            resource_hints=body.resource_hints,
+            concurrency=body.concurrency,
+        )
+
+    @app.post("/v1/discovery/handover/quote", tags=["discovery"], dependencies=[Depends(auth)])
+    def discovery_handover_quote(body: DiscoveryQuoteBody):
+        """Discovery Stage 4 (Implement): price a complete skill combination by proficiency gap (paid, never free)."""
+        from . import discovery as disc
+
+        return judged(
+            disc.quote_combination,
+            skills=body.skills,
+            languages=body.languages,
+            vm_layout=body.vm_layout,
+            gap_score=body.gap_score,
+            price_table=body.price_table,
+        )
+
+    @app.post("/v1/discovery/handover/build", tags=["discovery"], dependencies=[Depends(auth)])
+    def discovery_handover_build(body: DiscoveryHandoverBody):
+        """Discovery Stage 4 (Implement): build delivery-machine handover bundle (gated by offline paid entitlement + QG=100)."""
+        from . import discovery as disc
+
+        return judged(
+            disc.build_handover,
+            customer_id=body.customer_id,
+            skills=body.skills,
+            languages=body.languages,
+            vm_layout=body.vm_layout,
+            gap_score=body.gap_score,
+            qg_chained_score=body.qg_chained_score,
+            qg_alone_scores=body.qg_alone_scores,
+            entitlement=body.entitlement,
+            verification_key=body.verification_key,
+            output_dir=body.output_dir,
+            price_table=body.price_table,
+        )
 
     @app.post("/v1/speech", tags=["ved"], dependencies=[Depends(auth)])
     def speech(body: SpeechBody):

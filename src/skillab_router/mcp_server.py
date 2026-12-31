@@ -107,6 +107,28 @@ TOOLS: list[dict[str, Any]] = [
      "inputSchema": _obj({"tier": {**S, "description": "handy, coding, architecture or sentinel"}, "skill": S,
                           "request_ms": {"type": "number"}, "skill_ms": {"type": "number"},
                           "profile": {"type": "object", "description": "Optional style-twin profile with a delay preference"}})},
+    {"name": "discovery_study", "description": "Discovery Stage 1 (Identify): consent-first 7- or 14-day local AI study-period tracker and Ved conversational intake (start, intake_next, intake_answer, record, profile, pause, resume, stop, delete).",
+     "inputSchema": _obj({"action": {**S, "description": "start, intake_next, intake_answer, record, profile, pause, resume, stop, or delete"},
+                          "study_id": S, "user_id": S, "period_days": {"type": "integer"},
+                          "consent_granted": {"type": "boolean"}, "privacy_notice_ack": {"type": "boolean"},
+                          "names_to_scrub": {"type": "array", "items": S}, "question_id": S, "answer": S,
+                          "prompt_summary": S, "capability_area": S, "language": S, "workflow_type": S,
+                          "chained_steps": {"type": "integer"}, "used_tools": {"type": "boolean"},
+                          "used_sandbox": {"type": "boolean"}, "token_estimate": {"type": "integer"},
+                          "timestamp": S, "storage_dir": S}, ["action"])},
+    {"name": "discovery_proficiency_score", "description": "Discovery Stage 2 (Absorb — DRAFT): score current AI proficiency per capability area from a study UsageProfile and compute the gap to a complete skill combination.",
+     "inputSchema": _obj({"usage_profile": {"type": "object"}, "goal": S, "max_skills": {"type": "integer"}}, ["usage_profile"])},
+    {"name": "discovery_vm_sizing", "description": "Discovery Stage 3 (Virtualize): deterministic, explainable Firebox/Firecracker microVM sizing per skill combination.",
+     "inputSchema": _obj({"skills": {"type": "array"}, "languages": {"type": "array", "items": S},
+                          "sandbox_requirements": {"type": "object"}, "resource_hints": {"type": "object"},
+                          "concurrency": {"type": "integer"}}, ["skills"])},
+    {"name": "discovery_handover", "description": "Discovery Stage 4 (Implement): paid handover quote or delivery-machine bundle builder (never free; offline signed entitlement + QG=100 chained gate).",
+     "inputSchema": _obj({"action": {**S, "description": "quote or build"}, "customer_id": S,
+                          "skills": {"type": "array", "items": S}, "languages": {"type": "array", "items": S},
+                          "vm_layout": {"type": "object"}, "gap_score": {"type": "integer"},
+                          "qg_chained_score": {"type": "number"}, "qg_alone_scores": {"type": "object"},
+                          "entitlement": {"type": "object"}, "verification_key": S,
+                          "output_dir": S, "price_table": {"type": "object"}}, ["action", "skills", "vm_layout"])},
     {"name": "router_info", "description": "Version, engine, provider and catalog counts.", "inputSchema": _obj({})},
 ]
 
@@ -251,6 +273,91 @@ class Server:
             prof = with_delay_field(a["profile"]) if isinstance(a.get("profile"), dict) else None
             return {**pdelay.resolve(a.get("tier", "handy"), a.get("skill"), a.get("request_ms"), a.get("skill_ms"), prof, enabled=not pdelay.switched_off()),
                     "next_options": ["route_request with delay_ms to apply a per-request delay", "SKILLAB_PDELAY=off turns P-Delay off"]}
+        if name == "discovery_study":
+            from . import discovery as disc
+
+            act = str(a["action"]).strip().lower()
+            if act == "start":
+                return disc.start_study(
+                    str(a.get("user_id") or ""),
+                    period_days=int(a.get("period_days", 7)),
+                    consent_granted=bool(a.get("consent_granted", False)),
+                    privacy_notice_ack=bool(a.get("privacy_notice_ack", False)),
+                    storage_dir=a.get("storage_dir"),
+                    names_to_scrub=a.get("names_to_scrub"),
+                    study_id=a.get("study_id"),
+                )
+            sid = str(a.get("study_id") or "")
+            if act == "intake_next":
+                return disc.intake_next_question(sid, storage_dir=a.get("storage_dir"))
+            if act == "intake_answer":
+                return disc.record_intake_answer(sid, str(a.get("question_id") or ""), str(a.get("answer") or ""), storage_dir=a.get("storage_dir"))
+            if act == "record":
+                return disc.record_event(
+                    sid,
+                    prompt_summary=str(a.get("prompt_summary") or ""),
+                    capability_area=str(a.get("capability_area") or "general"),
+                    language=str(a.get("language") or "en"),
+                    workflow_type=str(a.get("workflow_type") or "single_prompt"),
+                    chained_steps=int(a.get("chained_steps", 1)),
+                    used_tools=bool(a.get("used_tools", False)),
+                    used_sandbox=bool(a.get("used_sandbox", False)),
+                    token_estimate=int(a.get("token_estimate", 0)),
+                    timestamp=a.get("timestamp"),
+                    storage_dir=a.get("storage_dir"),
+                )
+            if act == "profile":
+                return disc.build_usage_profile(sid, storage_dir=a.get("storage_dir"))
+            if act == "pause":
+                return disc.pause_study(sid, storage_dir=a.get("storage_dir"))
+            if act == "resume":
+                return disc.resume_study(sid, storage_dir=a.get("storage_dir"))
+            if act == "stop":
+                return disc.stop_study(sid, storage_dir=a.get("storage_dir"))
+            if act == "delete":
+                return disc.delete_study(sid, storage_dir=a.get("storage_dir"))
+            raise ValueError(f"unknown discovery_study action {act!r}")
+        if name == "discovery_proficiency_score":
+            from . import discovery as disc
+
+            return disc.score_proficiency(a["usage_profile"], goal=a.get("goal"), catalog=r.catalog, max_skills=int(a.get("max_skills", 8)))
+        if name == "discovery_vm_sizing":
+            from . import discovery as disc
+
+            return disc.size_vms(
+                a["skills"],
+                languages=a.get("languages"),
+                sandbox_requirements=a.get("sandbox_requirements"),
+                resource_hints=a.get("resource_hints"),
+                concurrency=int(a.get("concurrency", 1)),
+            )
+        if name == "discovery_handover":
+            from . import discovery as disc
+
+            act = str(a["action"]).strip().lower()
+            if act == "quote":
+                return disc.quote_combination(
+                    skills=a["skills"],
+                    languages=a.get("languages") or ["en"],
+                    vm_layout=a["vm_layout"],
+                    gap_score=int(a.get("gap_score", 50)),
+                    price_table=a.get("price_table"),
+                )
+            if act == "build":
+                return disc.build_handover(
+                    customer_id=str(a.get("customer_id") or ""),
+                    skills=a["skills"],
+                    languages=a.get("languages") or ["en"],
+                    vm_layout=a["vm_layout"],
+                    gap_score=int(a.get("gap_score", 50)),
+                    qg_chained_score=float(a.get("qg_chained_score", 0.0)),
+                    qg_alone_scores=a.get("qg_alone_scores"),
+                    entitlement=a.get("entitlement"),
+                    verification_key=a.get("verification_key"),
+                    output_dir=a.get("output_dir"),
+                    price_table=a.get("price_table"),
+                )
+            raise ValueError(f"unknown discovery_handover action {act!r}")
         if name == "router_info":
             return r.info()
         raise KeyError(f"unknown tool {name!r}")

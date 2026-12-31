@@ -3,7 +3,7 @@
   "generated": true,
   "notice": "Generated from the Router MCP tools/list response; do not edit.",
   "server": "skillab-router",
-  "count": 28,
+  "count": 32,
   "tools": [
     {
       "name": "route_request",
@@ -1026,6 +1026,231 @@
           "dedicated": [
             "skillab-router p-delay"
           ]
+        }
+      }
+    },
+    {
+      "name": "discovery_study",
+      "description": "Discovery Stage 1 (Identify): consent-first 7- or 14-day local AI study-period tracker and Ved conversational intake (start, intake_next, intake_answer, record, profile, pause, resume, stop, delete).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "start, intake_next, intake_answer, record, profile, pause, resume, stop, or delete"
+          },
+          "study_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "period_days": {
+            "type": "integer"
+          },
+          "consent_granted": {
+            "type": "boolean"
+          },
+          "privacy_notice_ack": {
+            "type": "boolean"
+          },
+          "names_to_scrub": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "question_id": {
+            "type": "string"
+          },
+          "answer": {
+            "type": "string"
+          },
+          "prompt_summary": {
+            "type": "string"
+          },
+          "capability_area": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string"
+          },
+          "workflow_type": {
+            "type": "string"
+          },
+          "chained_steps": {
+            "type": "integer"
+          },
+          "used_tools": {
+            "type": "boolean"
+          },
+          "used_sandbox": {
+            "type": "boolean"
+          },
+          "token_estimate": {
+            "type": "integer"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "storage_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/discovery/study"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once discovery_study --args JSON",
+          "dedicated": []
+        }
+      }
+    },
+    {
+      "name": "discovery_proficiency_score",
+      "description": "Discovery Stage 2 (Absorb — DRAFT): score current AI proficiency per capability area from a study UsageProfile and compute the gap to a complete skill combination.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "usage_profile": {
+            "type": "object"
+          },
+          "goal": {
+            "type": "string"
+          },
+          "max_skills": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usage_profile"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": []
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once discovery_proficiency_score --args JSON",
+          "dedicated": []
+        }
+      }
+    },
+    {
+      "name": "discovery_vm_sizing",
+      "description": "Discovery Stage 3 (Virtualize): deterministic, explainable Firebox/Firecracker microVM sizing per skill combination.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "skills": {
+            "type": "array"
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sandbox_requirements": {
+            "type": "object"
+          },
+          "resource_hints": {
+            "type": "object"
+          },
+          "concurrency": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "skills"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": [
+            "POST /v1/discovery/vm-sizing"
+          ]
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once discovery_vm_sizing --args JSON",
+          "dedicated": []
+        }
+      }
+    },
+    {
+      "name": "discovery_handover",
+      "description": "Discovery Stage 4 (Implement): paid handover quote or delivery-machine bundle builder (never free; offline signed entitlement + QG=100 chained gate).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "quote or build"
+          },
+          "customer_id": {
+            "type": "string"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "vm_layout": {
+            "type": "object"
+          },
+          "gap_score": {
+            "type": "integer"
+          },
+          "qg_chained_score": {
+            "type": "number"
+          },
+          "qg_alone_scores": {
+            "type": "object"
+          },
+          "entitlement": {
+            "type": "object"
+          },
+          "verification_key": {
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string"
+          },
+          "price_table": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "action",
+          "skills",
+          "vm_layout"
+        ]
+      },
+      "parity": {
+        "http": {
+          "mcp": "POST /mcp",
+          "dedicated": []
+        },
+        "cli": {
+          "mcp": "skillab-router mcp --once discovery_handover --args JSON",
+          "dedicated": []
         }
       }
     },

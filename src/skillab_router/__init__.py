@@ -34,3 +34,4 @@ __all__ = [
     "make_provider",
     "to_speech",
 ]
+from . import discovery
