@@ -58,10 +58,11 @@ jobs:
           ### Commits ahead of `main`
           EOF
           )
+          FENCE='```'
           BODY="${BODY}
-          ```
+          ${FENCE}
           ${COMMITS}
-          ```"
+          ${FENCE}"
 
           if [ "$DRY_RUN" = "true" ]; then
             echo "Dry run enabled. Would open/refresh PR: $TITLE" >> "$GITHUB_STEP_SUMMARY"
