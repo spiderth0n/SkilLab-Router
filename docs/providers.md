@@ -19,7 +19,7 @@ class ModelProvider(ABC):
 
 | File | Spec | Settings (env var) | Streaming |
 |---|---|---|---|
-| `fake.py` | `fake`, `fake:drift`, `fake:format_loss!` | none | yes |
+| `fake.py` | `fake`, `fake:drift`, `fake:format_loss!` | none. `fake:hallucination`, `fake:overflow`, `fake:error` and `fake:empty` also inject one failure; add `!` to repeat a failure | yes |
 | `openai.py` | `openai:<model>`, `openai:<model>@<base_url>` | api_key (OPENAI_API_KEY), base_url (OPENAI_BASE_URL) | SSE |
 | `xai.py` | `xai:<model>` / `grok:<model>` | api_key (XAI_API_KEY), base_url (XAI_BASE_URL, default https://api.x.ai/v1) | SSE |
 | `gemini.py` | `gemini:<model>` | api_key (GEMINI_API_KEY or GOOGLE_API_KEY), mode (GEMINI_MODE: native or openai), base_url (GEMINI_BASE_URL) | SSE (`streamGenerateContent?alt=sse`) |
@@ -29,8 +29,12 @@ class ModelProvider(ABC):
 | `ollama.py` | `ollama:<model>` | host (OLLAMA_HOST) | NDJSON |
 | `cloudflare.py` | `cloudflare:@cf/meta/llama-3.1-8b-instruct` | account_id (CLOUDFLARE_ACCOUNT_ID), api_token (CLOUDFLARE_API_TOKEN), mode (CLOUDFLARE_AI_MODE: native or openai) | SSE |
 
+Default models are placeholders you can change (`<provider>:<model>`, or `model` in the config table). The Grok and Gemini defaults below are models listed in each vendor's docs on 2026-12-16.
+
 Cloudflare Workers AI uses `POST {base}/accounts/{account_id}/ai/run/{model}` by default (reply `result.response`). With
 `mode = "openai"` it uses the OpenAI-compatible `/accounts/{account_id}/ai/v1/chat/completions` instead.
+
+**OpenAI-compatible servers:** `OPENAI_BASE_URL` points to any compatible server; no key is needed for a local one.
 
 **Grok (xAI)** reuses the OpenAI request and response shapes (`openai_shape.py`) against `https://api.x.ai/v1/chat/completions`.
 Its default model, `grok-4.7`, was the model docs.x.ai listed on 2026-12-16. Change it with `xai:<model>`.
@@ -48,8 +52,15 @@ Emergent's `emergentintegrations` package uses. This path is untested against th
 
 ## Choosing a provider
 
-The first of these wins: `--provider` on the CLI or `RouterConfig(provider=...)`, then `SKILLAB_ROUTER_PROVIDER` (environment
-or `.env`), then `[default] provider` in the user config file, then `fake`.
+An explicit choice (`--provider` on the CLI or `RouterConfig(provider=...)`, unless it is `auto`) wins first.
+Next comes `SKILLAB_ROUTER_PROVIDER` (environment, then session, then `.env`) or `[default] provider` in the user config file (unless it is `auto`).
+With no explicit or configured provider, V2 auto-selects a real model, in this order:
+
+1. Local Ollama, if reachable with an installed model. It prefers small models such as `qwen2.5:1.5b`.
+2. The first configured real provider, checking OpenAI, Anthropic, xAI, Gemini, Emergent, Cloudflare and Ved in that order.
+3. The offline `fake` model, with a conversational warning and next options, across CLI, Python, MCP and HTTP.
+
+Use `fake` explicitly (`RouterConfig(provider="fake")` in Python, or `SKILLAB_ROUTER_PROVIDER=fake`) to work offline.
 
 ## Keys stay local
 
@@ -57,16 +68,23 @@ Each setting is looked up in this order:
 
 1. explicit arguments
 2. environment variables
-3. `.env` in the current directory (or `SKILLAB_ROUTER_ENV_FILE`), which is gitignored
-4. the OS keyring, if `pip install "skillab-router[keyring]"` (service `skillab-router`, entry `<provider>.<setting>`)
-5. the user config file, outside the repo, created with mode 600:
+3. values set for the current session with `providers set`
+4. `.env` in the current directory (or `SKILLAB_ROUTER_ENV_FILE`), which is gitignored
+5. the OS keyring, if `pip install "skillab-router[keyring]"` (service `skillab-router`, entry `<provider>.<setting>`)
+6. the user config file, outside the repo, created with mode 600:
    - Linux: `~/.config/skillab-router/config.toml` (or `$XDG_CONFIG_HOME`)
    - macOS: `~/Library/Application Support/skillab-router/config.toml`
    - Windows: `%APPDATA%\skillab-router\config.toml`
    - anywhere: `SKILLAB_ROUTER_CONFIG=/path/config.toml`
 
+By default, **`providers set` keeps the value in memory for the current session only** and writes nothing to disk.
+A separate CLI command starts a new process, so for later commands set the provider's environment variable for that terminal session,
+or opt in to saving: `--persist` saves to the user config file, and `--keyring` saves secrets to the OS keyring.
+`--default` also selects that provider; this choice is session-only unless you add `--persist` or `--keyring`.
+
 ~~~bash
-skillab-router providers set anthropic api_key            # hidden prompt; saved to the user config file
+skillab-router providers set anthropic api_key            # hidden prompt; current session only
+skillab-router providers set anthropic api_key --persist   # save to the user config file
 skillab-router providers set openai api_key --keyring     # or the OS keyring
 skillab-router providers set cloudflare account_id --value <id> --default
 skillab-router providers list                              # every provider, masked values and where each comes from
@@ -102,7 +120,7 @@ class MistralProvider(ModelProvider):
 ~~~
 
 That's all. Every module in the package (except files starting with `_`) is imported on startup, so `mistral:<model>`
-works in the library, the CLI, the API and the MCP server, and `providers set mistral api_key` stores its key.
+works in the library, the CLI, the API and the MCP server, and `providers set mistral api_key` sets its key (session-only unless saved explicitly).
 `self.post_json` and `self.stream_lines` use httpx and mask secrets in errors. Tests can pass
 `transport=httpx.MockTransport(...)`, as `tests/test_providers.py` does.
 

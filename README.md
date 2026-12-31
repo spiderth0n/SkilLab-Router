@@ -1,5 +1,7 @@
 # SkilLab-Router
 
+> **V2 documentation** for branch `SkilLab-Router-V2`. Stable core is `main`; V2 changes reach it only through pull requests. See [SkilLab branches](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/BRANCHES.md) and [installation on every OS](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/INSTALL.md).
+
 I built SkilLab-Router as SPEEK's nervous system. I made it take a request (typed, or spoken to the [Ved](https://github.com/spiderth0n/SkilLab-Ved) voice
 assistant), works out what the user wants, picks the right skill from the 1,384 in
 [SkilLab-SKILLS](https://github.com/spiderth0n/SkilLab-SKILLS), passes the context in, runs it, checks the result with the
@@ -30,7 +32,7 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Conversational results](#conversational-results)
 - [Architecture](#architecture)
 - [Ved](#ved)
-- [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V1)
+- [Style-twin dashboard step](docs/style-twin.md) (skeleton, on SkilLab-Router-V2)
 - [Sentinel: failure recovery](#sentinel-failure-recovery)
 - [MalSkill: pre-execution check and quarantine](#malskill-pre-execution-check-and-quarantine)
 - [Local audit log (audit-log Sentinel)](#local-audit-log-audit-log-sentinel)
@@ -59,23 +61,26 @@ Part of the [SkilLab project](https://github.com/users/spiderth0n/projects/2), a
 - [Balance](#balance)
 - [Polyglot](#polyglot)
 - [Language Engine](#language-engine)
+- [Discovery package](#discovery-package)
 - [Encrypted backup and restore](#encrypted-backup-and-restore)
 - [Licence](#licence)
 
 ## Quick start
 
 ~~~bash
-pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"
+pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router@SkilLab-Router-V2"
 skillab-router route "Write a cold email to a new sales lead"
 skillab-router chat            # a conversation; type a number to pick a suggested option
 skillab-router demo            # offline tour: routing, a follow-up and a Sentinel heal
 skillab-router serve           # HTTP API + PWA on http://127.0.0.1:8788 (OpenAPI at /docs)
 ~~~
 
+For a full V2 setup, Windows instructions and all four interfaces, see the [SkilLab installation guide](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/INSTALL.md). The Router package still declares its MalSkill dependency from MalSkill's `main` branch; install MalSkill V2 as described there for a V2 combination.
+
 From source:
 
 ~~~bash
-git clone https://github.com/spiderth0n/SkilLab-Router && cd SkilLab-Router
+git clone -b SkilLab-Router-V2 https://github.com/spiderth0n/SkilLab-Router && cd SkilLab-Router
 make install        # venv + editable install with dev extras
 make test           # ruff + pytest, all offline
 make demo
@@ -86,7 +91,7 @@ As a library:
 ~~~python
 from skillab_router import Router, RouterConfig
 
-router = Router(RouterConfig(provider="fake"))          # offline by default; try "ollama:llama3.1" or "openai:gpt-4o-mini"
+router = Router(RouterConfig(provider="fake"))          # explicit offline mode; try "ollama:llama3.1" or "openai:gpt-4o-mini"
 res = router.route("Write a cold email to a new sales lead")
 print(res.skill["id"])         # cold-email
 print(res.speech)              # one short line for text-to-speech, plus "You can say: ..."
@@ -94,12 +99,13 @@ print(res.next_options)        # suggested next steps
 res = router.route("make it shorter", session_id=res.session_id)   # follow-ups reuse the skill and the last answer
 ~~~
 
-I made the router use the **offline fake model** by default. It returns deterministic placeholder output in the right shape, so you
-can see routing, healing and the interfaces working. For real answers, set a provider (see [Providers](#providers)) and point
-the router at a SkilLab-SKILLS checkout so it can read each skill's full SKILL.md:
+On V2 the router **auto-selects a real model** by default: local Ollama if it is reachable and has a model, otherwise the first
+configured real provider. If neither is available, it falls back to the **offline fake model** and returns a warning with next options.
+The fake model gives deterministic placeholder output, so you can use it explicitly for demos and tests.
+To choose a provider yourself, see [Providers](#providers). Point the router at a SkilLab-SKILLS checkout so it can read each skill's full SKILL.md:
 
 ~~~bash
-git clone https://github.com/spiderth0n/SkilLab-SKILLS
+git clone -b SkilLab-SKILLS-V2 https://github.com/spiderth0n/SkilLab-SKILLS
 export SKILLAB_SKILLS_PATH=$PWD/SkilLab-SKILLS
 export SKILLAB_ROUTER_PROVIDER=ollama:llama3.1
 skillab-router route "Draft a privacy policy for my mobile app"
@@ -126,15 +132,7 @@ and follow-ups such as "make it shorter" or "more formal", which reuse the last 
 
 ## Architecture
 
-~~~text
-                 ┌────────────────────────────────────────────────────────────────────────┐
- request ──►  intake ──► classify ──skill──► prepare ──► execute ──► check ──ok──► respond ──► RouteResult
-                 │          │  ▲                ▲            ▲          │
-  session memory─┘          │  │                │            └── heal ◄─┘ failure (bounded retries)
-                            │  └─ clarify ──────┘   human-in-the-loop interrupt when two skills tie
-                            ├─meta──► meta ──follow-up──► prepare
-                            └─none──► prepare (direct answer, no skill)
-~~~
+The request passes through intake, classification, preparation, execution and a Sentinel check. [docs/architecture.md](docs/architecture.md) has the full graph.
 
 | Module | Role |
 |---|---|
@@ -159,43 +157,14 @@ LangGraph's StateGraph with its checkpointer and `interrupt()`. Install it with 
 
 ## Ved
 
-Ved loads external MCP servers from the `[tools.mcp]` section of its `config.toml` (`~/.openjarvis/config.toml`) and turns every
-tool into an agent tool. That is the supported extension point, so **Ved's code doesn't change**. The full guide is in
-[docs/ved.md](docs/ved.md).
-
-1. Install the router where Ved runs: `pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"`.
-2. Print the config block and paste it into Ved's config.toml:
-
-   ~~~bash
-   skillab-router ved-config                 # stdio: Ved starts the router itself
-   skillab-router ved-config --mode http     # HTTP: point Ved at a running router (Docker, another machine)
-   ~~~
-
-   ~~~toml
-   [tools.mcp]
-   enabled = true
-   servers = '[{"name": "skillab-router", "command": "skillab-router-mcp", "args": [], "include_tools": ["ved_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]}]'
-   ~~~
-
-3. Restart Ved (`./ved down && ./ved up`). Its agent now has a `ved_ask` tool (the old name `friday_ask` still works). The tool returns
-   `SAY:` (read this aloud), `OPTIONS:` and `DETAILS:`, strips the wake word, and keeps a default `friday` session so follow-ups
-   and "first / second" answers to its questions carry over.
-
-Other ways to connect:
-
-- **Ved as the model.** `SKILLAB_ROUTER_PROVIDER=ved:qwen3.5:2b` with `VED_URL=http://localhost:8000/v1` and
-  `VED_API_KEY` (the key `./ved up` writes to Ved's `.env`). The router then runs skills on Ved's local model through its
-  OpenAI-compatible endpoint.
-- **Ved's voice.** `VedClient().synthesize(result.speech)` returns WAV audio from Ved's `/v1/speech/synthesize`.
-- **Plain HTTP.** `POST /v1/ved {"text": "Hey Ved, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
-
-The MCP path was checked against Ved's own MCP client code (`ultron.mcp.client` with its stdio and Streamable HTTP
-transports) from a local clone. A full voice session through a running Ved has not been tested.
+Ved loads the Router's MCP server through the `[tools.mcp]` section of its config, without changing Ved's code.
+The Router can also use Ved as a model provider (`ved:<model>`), speak through Ved's text-to-speech, or answer plain HTTP requests
+to `POST /v1/ved`. See [docs/ved.md](docs/ved.md) for the connection steps and verification status.
 
 ## Sentinel: failure recovery
 
 I made the router check the result after each execution for the four failure classes that the
-[Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/SkilLab-SKILLS-V1/docs/sentinel.md) heals:
+[Sentinel tier](https://github.com/spiderth0n/SkilLab-SKILLS/blob/SkilLab-SKILLS-V2/docs/sentinel.md) heals:
 
 | Class | Detected when | Runtime repair | Healer |
 |---|---|---|---|
@@ -255,44 +224,19 @@ Models plug in through one interface, `ModelProvider`, which covers `complete()`
 `capabilities`. Each provider is **one adapter file** in `src/skillab_router/providers/` and is auto-registered.
 Full guide: [docs/providers.md](docs/providers.md).
 
-| Spec | Adapter | Settings (env var) |
-|---|---|---|
-| `fake` (default) | `fake.py` | none. `fake:drift`, `fake:format_loss`, `fake:hallucination`, `fake:overflow`, `fake:error` and `fake:empty` inject one failure to exercise the Sentinel (add `!` to repeat it) |
-| `openai:<model>`, `openai:<model>@<base_url>` | `openai.py` | `OPENAI_API_KEY`, `OPENAI_BASE_URL` (any OpenAI-compatible server; no key needed locally) |
-| `xai:<model>` (alias `grok`) | `xai.py` | `XAI_API_KEY`, `XAI_BASE_URL` (OpenAI-compatible `https://api.x.ai/v1`) |
-| `gemini:<model>` (alias `google`) | `gemini.py` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`), `GEMINI_MODE=native` (`models/{model}:generateContent`, `x-goog-api-key` header, system prompt as `systemInstruction`, roles user/model) or `openai` (`/v1beta/openai/`) |
-| `emergent:<model>` | `emergent.py` | `EMERGENT_LLM_KEY` (`sk-emergent-…`, checked), `EMERGENT_BASE_URL` (default `https://integrations.emergentagent.com/llm`). An Emergent Universal LLM Key, sent through Emergent's OpenAI-compatible LiteLLM proxy, which routes Claude, GPT and Gemini models by name |
-| `ved:<model>` (alias `friday`) | `openai.py` preset | `VED_URL` (or `FRIDAY_URL`), `VED_API_KEY` (or `FRIDAY_API_KEY`) |
-| `anthropic:<model>` | `anthropic.py` | `ANTHROPIC_API_KEY` |
-| `ollama:<model>` | `ollama.py` | `OLLAMA_HOST` (no key) |
-| `cloudflare:<model>` | `cloudflare.py` | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, plus `CLOUDFLARE_AI_MODE=native` (`/accounts/{id}/ai/run/{model}`) or `openai` (`/ai/v1/chat/completions`) |
+The Router supports OpenAI and other OpenAI-compatible servers, Anthropic, xAI/Grok, Gemini, Emergent, Cloudflare,
+Ved, local Ollama and the offline fake model. The [built-in adapter table](docs/providers.md) lists each spec and its environment variables.
 
-Default models are placeholders you can change (`<provider>:<model>`, or `model` in the config table). The Grok and Gemini
-defaults are models listed in each vendor's docs on 2026-12-16. **Emergent:** its docs say the exact proxy base URL appears
-in *Account Settings → Universal API Key* (set `EMERGENT_BASE_URL` to it). They also say using the key outside Emergent
-(this external proxy) needs a paid Standard or Pro plan. The default URL comes from Emergent's `emergentintegrations` package.
-
-**Selecting one:** `--provider` or `RouterConfig(provider=...)`, then `SKILLAB_ROUTER_PROVIDER` (environment or `.env`), then
-`[default] provider` in your user config, then `fake`.
-
-**Keys stay local and out of the repo.** Settings are resolved from the environment, then a gitignored `.env`, then the OS
-keyring (optional `[keyring]` extra), then a per-user config file (`~/.config/skillab-router/config.toml` on Linux, the
-Application Support folder on macOS, `%APPDATA%` on Windows, written with mode 600). Keys are never logged and are masked in
-errors and `repr()`. `tools/secret_scan.py` fails CI on anything that looks like a real credential.
-
-~~~bash
-skillab-router providers set anthropic api_key      # hidden prompt; --keyring for the OS keyring; --default to select it
-skillab-router providers list                        # all providers, masked values, and where each one comes from
-skillab-router providers test anthropic              # one tiny live call
-skillab-router providers remove anthropic
-~~~
+**Selecting one:** an explicit `--provider` or `RouterConfig(provider=...)` wins, then `SKILLAB_ROUTER_PROVIDER` or the user
+config, then auto-selection. The full order and key-handling rules are in
+[docs/providers.md](docs/providers.md#choosing-a-provider). Keys stay local and are never logged.
+`skillab-router providers set anthropic api_key` keeps the key for the current session only; add `--persist` to save it to the
+user config file or `--keyring` to save it in the OS keyring.
 
 Placeholder examples: [`examples/providers/`](examples/providers) (openai, anthropic, ollama, cloudflare, xai, gemini and emergent `.toml`) and
 [`.env.example`](.env.example).
 
-**Add a provider in one file.** Copy `providers/_template.py` to `providers/<name>.py`, then set `name`, `settings` and
-`complete()`. `@register_provider` does the rest. Other packages can register through the `skillab_router.providers` entry-point
-group.
+**Add a provider in one file.** See [docs/providers.md](docs/providers.md); copy `providers/_template.py` to `providers/<name>.py`.
 
 **Classification** uses the deterministic keyword classifier by default. It scores the request against the manifest's names,
 categories, triggers and descriptions, with no embeddings and no network. `--classifier llm` lets the provider pick from
@@ -309,7 +253,7 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 
 - **Opt in per skill:** add `runtime: firecracker` (or `sandbox: true`) to the skill's `skill.yaml` or manifest entry.
 - **Opt in per request:** `skillab-router route --sandbox "..."` (or `--runtime firecracker`), `"runtime": "firecracker"` in `POST /v1/route` or the `route_request` MCP tool, or `Router.route(..., runtime="firecracker")`.
-- **Install:** `pip install "skillab-router[firecracker]"`. Without it, a sandboxed call fails with a clear error. It never silently runs unsandboxed.
+- **Install:** `pip install "skillab-router[firecracker] @ git+https://github.com/spiderth0n/SkilLab-Router@SkilLab-Router-V2"` (the extra currently pulls Firecracker from its default `main` branch; see the [installation guide](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/INSTALL.md#install-a-single-component)). Without it, a sandboxed call fails with a clear error. It never silently runs unsandboxed.
 - **Tests:** they use the in-process `fake` runtime (`skillab_router.runtimes`), so they need no KVM.
 
 ### Firebox runtime (optional, independent)
@@ -317,8 +261,10 @@ A skill call can run inside a throwaway Firecracker microVM with its own kernel,
 `runtime: firebox` runs a skill call through [SkilLab-Firebox](https://github.com/spiderth0n/SkilLab-Firebox), SkilLab's pyro-based VM sandbox module. It's a separate option from `firecracker`, and either can be installed without the other. Each call gets its own microVM through pyro's Python SDK. MalSkill scans the skill inside the guest, and a malicious verdict stops the call before the model is reached. The provider key stays on the host behind a secret proxy, and the VM is destroyed when the call ends, also on error.
 
 - **Opt in:** `runtime: firebox` in `skill.yaml`, `skillab-router route --runtime firebox "..."`, or `"runtime": "firebox"` in the API or MCP call.
-- **Install:** `pip install "skillab-router[firebox]"`, then point it at a pyro-server with `FIREBOX_PYRO_URL` and `FIREBOX_PYRO_API_KEY`. Without the package, a `firebox` call fails with a clear error and never runs unsandboxed.
+- **Install:** `pip install "skillab-router[firebox] @ git+https://github.com/spiderth0n/SkilLab-Router@SkilLab-Router-V2"` (see [Firebox](https://github.com/spiderth0n/SkilLab-Firebox/blob/SkilLab-Firebox-V2/README.md#using-it-from-skillab-router) to use Firebox V2), then point it at a pyro-server with `FIREBOX_PYRO_URL` and `FIREBOX_PYRO_API_KEY`. Without the package, a `firebox` call fails with a clear error and never runs unsandboxed.
 - **Code:** the adapter is `skillab_router/firebox_runtime.py`, with tests in `tests/test_firebox_runtime.py`. They use a fake backend, so they need no KVM.
+
+On V2, both runtimes have [Firebox](https://github.com/spiderth0n/SkilLab-Firebox/blob/SkilLab-Firebox-V2/skillab/tests/test_isolation_verification.py) and [Firecracker](https://github.com/spiderth0n/SkilLab-Firecracker/blob/SkilLab-Firecracker-V2/tests/test_isolation_verification.py) isolation verification suites covering egress lockdown, filesystem confinement, resource limits and teardown. The Router fails closed if a requested sandbox cannot run.
 
 ## Catalog sources
 
@@ -348,6 +294,8 @@ skillab-router ved-config [--mode http]       the [tools.mcp] block for Ved
 skillab-router serve [--host H --port P]      HTTP API + MCP over HTTP + PWA
 skillab-router mcp [--once TOOL --args JSON]  MCP on stdio
 skillab-router harness examples/scenarios/*.yaml
+skillab-router discovery start|intake|record|profile|pause|stop|delete|score|size-vms|quote|handover
+skillab-router tools --json                   list MCP tools
 skillab-router graph | info | demo | version
 skillab-router style-twin show|review|package|reset|load [--profile FILE]   style-twin dashboard step (docs/style-twin.md)
 skillab-router balance ID... | --mix coding=4,handy=1   judge a mix of skills (Balance)
@@ -380,6 +328,7 @@ localhost. The stdio MCP server is a local pipe started by its client and has no
 | POST | `/v1/malskill/fix` | Fix it (operator, `confirm: true`): quarantine the original, keep the clean replacement |
 | GET | `/v1/audit-log`, `/v1/audit-log/verify`, `/v1/audit-log/status` | Query or export (JSON/CSV) the local audit log, verify its hash chain, show where it is |
 | POST | `/v1/rate-limit-guardian`, `/v1/pii-scrubber`, `/v1/drift-detector`, `/v1/cost-sentinel` | The four watching Sentinels on data you send |
+| POST | `/v1/discovery/study`, `/v1/discovery/proficiency`, `/v1/discovery/vm-sizing`, `/v1/discovery/handover/quote`, `/v1/discovery/handover/build` | [Discovery package](#discovery-package) |
 | POST | `/mcp` | MCP over HTTP (JSON-RPC, single or batch) |
 | GET | `/healthz`, `/v1/info`, `/app/` | Health, info, PWA |
 
@@ -389,8 +338,9 @@ curl -s localhost:8788/v1/route -H 'content-type: application/json' -d '{"reques
 
 ## MCP
 
-`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. There are 28 tools:
-`route_request`, `ved_ask`, `resume_session`, `classify_intent`, `search_skills`, `list_skills`, `get_skill`, `list_healers`, `sentinel_check`, `heal_skill`, `sentinel_queue`, `speak`, `router_info`, `audit_log_query`, `audit_log_verify`, `style_twin_dashboard`, `style_twin_review`, `style_twin_package`, `skimmer`, `polyglot`, `hallucination_guard`, `hallucination_fix`, `balance`, `rate_limit_guardian`, `pii_scrubber`, `drift_detector`, `cost_sentinel` and `p_delay`.
+`skillab-router-mcp` speaks newline-delimited JSON-RPC on stdio, and `POST /mcp` serves the same tools over HTTP. V2 has **32 tools**, listed in [tools.manifest.json](tools.manifest.json). Four of them serve the
+[discovery package](#discovery-package): `discovery_study`, `discovery_proficiency_score`, `discovery_vm_sizing` and `discovery_handover`.
+The [Lingo pack builder](https://github.com/spiderth0n/SkilLab-Lingo/blob/SkilLab-Lingo-V2/README.md#ways-to-use-it) runs on Lingo's own MCP server and does not add tools to this Router count.
 
 The three style-twin tools cover the style-twin dashboard step: `style_twin_dashboard` and `style_twin_review` accept an optional
 `profile` argument (modulator output JSON) to load a profile first; `style_twin_package` takes `delay_ms`, `add_skills` and
@@ -399,7 +349,7 @@ The three style-twin tools cover the style-twin dashboard step: `style_twin_dash
 Claude Desktop (`claude_desktop_config.json`):
 
 ~~~json
-{ "mcpServers": { "skillab-router": { "command": "skillab-router-mcp", "env": { "SKILLAB_ROUTER_PROVIDER": "fake" } } } }
+{ "mcpServers": { "skillab-router": { "command": "skillab-router-mcp" } } }
 ~~~
 
 The live MCP `tools/list` response is the authoritative list of tools. Export it with `skillab-router tools --json` or, in Python,
@@ -419,7 +369,7 @@ SkilLab-SKILLS generates a pointer index from this file.
 ## Docker
 
 ~~~bash
-docker compose up -d                      # router on http://127.0.0.1:8788 (fake model)
+docker compose up -d                      # router on http://127.0.0.1:8788 (auto-selects a model)
 docker compose --profile ollama up -d     # plus an Ollama server; set SKILLAB_ROUTER_PROVIDER=ollama:llama3.1 in .env
 ~~~
 
@@ -430,16 +380,7 @@ expose it further, set `SKILLAB_ROUTER_KEY`. To give the container full SKILL.md
 
 ## Package it with Replin
 
-[Replin](https://github.com/spiderth0n/Replin) turns the MCP server into plugins for Claude Desktop, generic MCP clients,
-Android and iOS. The manifest is `replin.manifest.json`:
-
-~~~bash
-pip install git+https://github.com/spiderth0n/Replin
-replin convert replin.manifest.json --target claude_desktop --out dist
-replin convert replin.manifest.json --target generic_mcp    --out dist
-replin convert replin.manifest.json --target android_shell  --out dist
-replin convert replin.manifest.json --target ios_shell      --out dist
-~~~
+Use [Replin](https://github.com/spiderth0n/Replin) with `replin.manifest.json` to turn this MCP server into plugins for Claude Desktop, generic MCP clients, Android and iOS. Run `replin convert replin.manifest.json --target claude_desktop --out dist`. See [Packaging with Replin](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/INSTALL.md#package-a-component-with-replin).
 
 ## Testing
 
@@ -709,9 +650,12 @@ Standalone: `skillab-router polyglot "your request" [--detect] [--language hi]`,
 
 ## Language Engine
 
-The Language Engine keeps a request in the user's own language from start to finish, where Polyglot turns it into English and back. The router only has a hook for it (`src/skillab_router/languaging.py`). The engine is in [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/tree/SkilLab-Lingo-V1), so install that first. Off by default.
+The Language Engine keeps a request in the user's own language from start to finish, where Polyglot turns it into English and back. The router only has a hook for it (`src/skillab_router/languaging.py`). The engine is in [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/tree/SkilLab-Lingo-V2), so install that first. Off by default.
 
-It handles Hindi, Spanish, Tamil and Arabic (Tamil goes through Skimmer and P-Delay by default). Bengali and Hinglish are recognized but not supported yet, so Polyglot handles them, with a note. Any other language, or a router without Lingo, falls back to Polyglot.
+It handles Hindi, Spanish, Tamil and Arabic (Tamil goes through Skimmer and P-Delay by default), Bengali, Gujarati and Marathi, plus any other active Lingo pack.
+The Router records unsupported-language encounters for Lingo's automatic pack builder. Hinglish and any other language without an active pack, or a router without Lingo, fall back to Polyglot.
+See [SkilLab-Lingo](https://github.com/spiderth0n/SkilLab-Lingo/blob/SkilLab-Lingo-V2/README.md#languages) for language support and scores.
+Python callers can inspect packs with `skillab_router.languaging.pack_status()`.
 
 | Setting | How |
 | --- | --- |
@@ -722,6 +666,12 @@ It handles Hindi, Spanish, Tamil and Arabic (Tamil goes through Skimmer and P-De
 The catalogue is in English, so the router looks a skill up with English words that a word list gives for the native ones. Those words are only for the lookup. The model gets the user's trimmed words and is told to answer in that language. If the skill or the router itself adds English text, such as a skill's fixed options, only that part is translated, with Polyglot's code. The result has a `language_engine` object with the language, what was trimmed, the lookup words and anything that stayed in English.
 
 How well the answer reads depends on the model.
+
+## Discovery package
+
+The paid V2 discovery package studies a person's AI use with their consent, scores their proficiency (**draft**), finds the gap to a complete skill combination,
+sizes the virtual machines for that combination, and builds the delivery machine only with a signed paid license and a chained Quality Gate score of 100.
+See the [discovery package guide](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/DISCOVERY-PACKAGE.md) for CLI, Python, MCP and HTTP usage.
 
 ## Encrypted backup and restore
 

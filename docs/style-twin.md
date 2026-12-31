@@ -1,12 +1,11 @@
 # Style-twin dashboard step
 
-**Status: skeleton, on the SkilLab-Router-V1 branch.** Nothing is merged to main. The dashboard shows a real
+**Status: skeleton, on the SkilLab-Router-V2 branch.** V2 changes reach stable main only through pull requests. The dashboard shows a real
 modulator profile once one is loaded, and falls back to the built-in sample only until then.
 
-The Router hosts step 3 of the [style-twin pipeline](https://github.com/spiderth0n/SkilLab/blob/SkilLabV1/docs/style-twin/README.md):
-SkilLab-capture and SkilLab-modulator (root SkilLab, branch `SkilLabV1`) build a Style Profile and a
-Proficiency Vector, the Router shows them for review, and the hub (branch `SkilLab-hub-V1`) writes a local
-draft of the custom skill.
+The Router hosts step 3 of the [style-twin pipeline](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/style-twin/README.md):
+it shows the Style Profile and Proficiency Vector built by root SkilLab for the user to review.
+The hub then writes a local draft of the custom skill.
 
 ## What the dashboard shows
 
@@ -98,4 +97,4 @@ of each skill and the Balance report. The hub writes a local draft;
 nothing is published, no pull request is opened and nothing is imported into SkilLab-SKILLS. Real packaging
 and release stay paused until the owner says otherwise.
 
-Guardrails: [guardrails.md](https://github.com/spiderth0n/SkilLab/blob/SkilLabV1/docs/style-twin/guardrails.md).
+Guardrails: [guardrails.md](https://github.com/spiderth0n/SkilLab/blob/SkilLabV2/docs/style-twin/guardrails.md).

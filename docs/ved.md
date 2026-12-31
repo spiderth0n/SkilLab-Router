@@ -14,7 +14,7 @@ This guide uses only Ved's existing extension points. Nothing in Ved's code chan
 ## Option A: stdio (Ved and the router on one machine)
 
 ~~~bash
-pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router"   # in the same environment as Ved
+pip install "skillab-router @ git+https://github.com/spiderth0n/SkilLab-Router@SkilLab-Router-V2"   # in the same environment as Ved
 skillab-router ved-config >> ~/.openjarvis/config.toml                       # or paste it under an existing [tools.mcp]
 ./ved down && ./ved up
 ~~~
@@ -55,8 +55,22 @@ DETAILS:
 Tip for small local models: add a line to Ved's system prompt (`[agent] system_prompt`), such as "For tasks like writing,
 coding, planning or architecture, call the ved_ask tool and read its SAY line aloud."
 
+## Plain HTTP
+
+`POST /v1/ved` with `{"text": "Hey Ved, ..."}` returns `speak`, `display`, `suggestions` and `needs_input`.
+
+## Example stdio configuration
+
+`skillab-router ved-config` prints a `[tools.mcp]` block that starts `skillab-router-mcp`. An example:
+
+```toml
+[tools.mcp]
+enabled = true
+servers = '[{"name": "skillab-router", "command": "skillab-router-mcp", "args": [], "include_tools": ["ved_ask", "route_request", "resume_session", "search_skills", "sentinel_check", "list_healers"]}]'
+```
+
 ## Verified
 
 The router's MCP server was exercised with Ved's own `ultron.mcp.client.MCPClient`, using both its `StdioTransport` and
-`StreamableHTTPTransport`, from a local clone: initialize, list 13 tools, call `ved_ask`. A live voice session through a
+`StreamableHTTPTransport`, from a local clone: initialize, list 13 tools (an earlier version; V2 has 32), call `ved_ask`. A live voice session through a
 running Ved was not tested.
