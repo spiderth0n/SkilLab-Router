@@ -65,7 +65,7 @@ def test_http_and_mcp_access(router):
 def test_audit_log_routes_and_is_not_a_healer(router):
     assert router.classify("Show me the local audit log of skill executions and heal attempts.").skill_id == "audit-log"
     ids = {s.id for s in router.catalog.healers()}
-    assert "audit-log" not in ids and len(ids) == 14
+    assert "audit-log" not in ids and len(ids) == 21
 
 
 def test_blocked_skill_logs_its_malskill_verdict(tmp_path):
