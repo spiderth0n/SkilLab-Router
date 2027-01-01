@@ -8,7 +8,7 @@ from skillab_router.catalog import Catalog, CatalogError, Skill, load_catalog
 def test_bundled_snapshot_has_all_tiers(catalog):
     c = catalog.counts()
     assert c["total"] == 1384
-    assert c["by_tier"] == {"handy": 553, "coding": 533, "architecture": 228, "sentinel": 22}
+    assert c["by_tier"] == {"handy": 578, "coding": 547, "architecture": 230, "sentinel": 29}
     assert catalog.meta["source_commit"]
 
 
@@ -34,7 +34,7 @@ def test_get_and_list(catalog):
     assert catalog.get("cold-email").tier == "handy"
     with pytest.raises(CatalogError):
         catalog.get("nope")
-    assert len(catalog.list("architecture")) == 298
+    assert len(catalog.list("architecture")) == 230
 
 
 def test_generic_negatives(catalog):
